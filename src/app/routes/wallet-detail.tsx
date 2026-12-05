@@ -9,7 +9,8 @@ import { WalletsList } from './wallets-list'
 
 /**
  * One wallet's page: its balance and quick actions — each opening with this
- * wallet picked — what it holds, and its own entries.
+ * wallet picked — what it holds, and its own entries, transfers left out
+ * (2026-12-05, the user's call, as on an allocation's page).
  *
  * Composed here because the pieces come from three features: the page from
  * wallets, and recording and the activity from transactions, which already
@@ -37,10 +38,10 @@ export function WalletDetailRoute() {
             actions={<QuickActions onAction={setAction} />}
             activity={
               <TransactionFeed
-                filter={{ walletId }}
+                filter={{ walletId, excludeType: 'transfer' }}
                 empty={{
                   title: 'Nothing here yet',
-                  description: 'Income, expenses and transfers in this wallet show up here.',
+                  description: 'Income, expenses and moves in this wallet show up here.',
                 }}
               />
             }
