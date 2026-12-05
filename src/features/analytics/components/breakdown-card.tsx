@@ -19,10 +19,13 @@ export function BreakdownCard({
   kind,
   shares,
   range,
+  incomeCents,
 }: {
   kind: Kind
   shares: Share[]
   range: AnalyticsRange
+  /** The period's income: each expense note shows its share of it. Null hides it. */
+  incomeCents: number | null
 }) {
   const words = KIND_WORDS[kind]
   const noNote = shares.find((share) => share.note === null)
@@ -68,7 +71,7 @@ export function BreakdownCard({
           </ul>
         </div>
 
-        <NoteRows kind={kind} shares={shares} range={range} />
+        <NoteRows kind={kind} shares={shares} range={range} incomeCents={incomeCents} />
       </section>
     </>
   )

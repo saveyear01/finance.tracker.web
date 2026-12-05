@@ -1,10 +1,6 @@
-import { useState } from 'react'
-
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useFunds } from '@/features/funds'
-import { TransactionDrawer, type Transaction } from '@/features/transactions'
 import { getApiErrorMessage } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 
@@ -18,8 +14,6 @@ import type { Kind } from '../types'
 import { BreakdownCard } from './breakdown-card'
 import { CashFlowCard } from './cash-flow-card'
 import { EmptyPeriod } from './empty-period'
-import { LargestCard } from './largest-card'
-import { PaidFromCard } from './paid-from-card'
 import { PeriodPicker } from './period-picker'
 import { SpendingCalendar } from './spending-calendar'
 import { SummaryHero } from './summary-hero'
@@ -31,12 +25,14 @@ import { SummaryHero } from './summary-hero'
  *
  * 1. the hero: the total, the change against the previous period, and a bar
  *    for every day;
- * 2. cash flow: money in against money out by month, and what was kept — the
- *    one place the two tabs meet;
+ * 2. cash flow: money in against money out by month, net cash flow as a line
+ *    over the bars, and the period's net — the one place the two tabs meet;
  * 3. the breakdown by note (the note being an entry's type, decided
  *    2026-11-08): a donut and compact rows, the long tail folded;
- * 4. where it was paid from, by allocation or wallet; for a month, a calendar
- *    of the days; then the biggest entries.
+ * 4. for a month, a calendar of the days.
+ *
+ * "Paid from" and the biggest entries were removed on 2026-12-05 (the user's
+ * call, to keep the page to what serves growing net cash flow).
  *
  * An empty period says so and points to the last one with any. The tab and
  * the period live in the URL, so each survives the other changing and a trip
@@ -45,13 +41,15 @@ import { SummaryHero } from './summary-hero'
 export function AnalyticsOverview() {
   const [kind, setKind] = useAnalyticsKind()
   const [range, setRange] = useAnalyticsRange()
-  const [selected, setSelected] = useState<Transaction | null>(null)
 
   const totals = useNoteTotals(kind, range.window)
   const summary = useSummary(kind, range.window)
   const previous = useNoteTotals(kind, previousRange(range).window)
-  const { funds } = useFunds()
-  const unallocatedName = funds.find((fund) => fund.is_unallocated)?.name ?? null
+  // The period's income, for each expense note's share of it (on the Income
+  // tab this is the same query as `totals`, so nothing extra is fetched).
+  const income = useNoteTotals('income', range.window)
+  const incomeTotal = income.data && !income.isPlaceholderData ? Math.round(Number(income.data.total) * 100) : 0
+  const incomeCents = kind === 'expense' && incomeTotal > 0 ? incomeTotal : null
 
   // `keepPreviousData` holds the other tab's or period's figures while these
   // load; they're shown dimmed, never as this period's.
@@ -76,11 +74,11 @@ export function AnalyticsOverview() {
       </div>
 
       {/*
-        One column on a phone; from lg a six-track grid: hero 2fr + Cash flow
-        1fr, then three equal cards, then the biggest entries across. Each
-        cell is a wrapper so a card that renders a hint beside it (the
-        breakdown) stays one cell. `items-start`: a short card keeps its height
-        rather than stretching over empty space.
+        One column on a phone; from lg a six-track grid: hero 4 + Cash flow 2,
+        then the breakdown under the hero (the same width) and, for a month,
+        the calendar under Cash flow. Each cell is a wrapper so a card that
+        renders a hint beside it (the breakdown) stays one cell. `items-start`:
+        a short card keeps its height rather than stretching over empty space.
       */}
       <div
         className={cn(
@@ -89,7 +87,8 @@ export function AnalyticsOverview() {
         )}
         aria-busy={stale || undefined}
       >
-        <div className="lg:col-span-4">
+        {/* Stretched to the row, so the hero is as tall as Cash flow beside it. */}
+        <div className="lg:col-span-4 lg:self-stretch">
           <SummaryHero
             kind={kind}
             range={range}
@@ -126,25 +125,12 @@ export function AnalyticsOverview() {
               </div>
             ) : (
               <>
-                {/*
-                  A year has no calendar, so its row is two halves rather than
-                  three thirds with a hole: the breakdown and Paid from both
-                  read better wider than they'd look next to a gap.
-                */}
-                <div className={cn('space-y-4', range.unit === 'month' ? 'lg:col-span-2' : 'lg:col-span-3')}>
-                  <BreakdownCard kind={kind} shares={shares} range={range} />
-                </div>
-                <div className={range.unit === 'month' ? 'lg:col-span-2' : 'lg:col-span-3'}>
-                  <PaidFromCard kind={kind} summary={currentSummary} unallocatedName={unallocatedName} />
+                <div className="space-y-4 lg:col-span-4">
+                  <BreakdownCard kind={kind} shares={shares} range={range} incomeCents={incomeCents} />
                 </div>
                 {range.unit === 'month' && (
                   <div className="lg:col-span-2">
                     <SpendingCalendar kind={kind} days={currentSummary.days} />
-                  </div>
-                )}
-                {currentSummary.largest.length > 0 && (
-                  <div className="lg:col-span-6">
-                    <LargestCard kind={kind} entries={currentSummary.largest} onSelect={setSelected} />
                   </div>
                 )}
               </>
@@ -152,13 +138,6 @@ export function AnalyticsOverview() {
           </>
         )}
       </div>
-
-      <TransactionDrawer
-        entry={selected}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null)
-        }}
-      />
     </div>
   )
 }

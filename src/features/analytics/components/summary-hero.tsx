@@ -51,7 +51,9 @@ export function SummaryHero({
   const todayKey = monthly ? today.slice(0, 7) : today
 
   return (
-    <section className="rounded-2xl bg-secondary p-5 pb-4 text-secondary-foreground">
+    // From lg the hero fills its grid row, so it stands as tall as Cash flow
+    // beside it; the day bars take up the extra height.
+    <section className="rounded-2xl bg-secondary p-5 pb-4 text-secondary-foreground lg:flex lg:h-full lg:flex-col">
       <p className="text-sm opacity-80">
         {words.verb} {rangePhrase(range)}
         {ongoing && ' · so far'}
@@ -91,9 +93,9 @@ export function SummaryHero({
 
       {buckets.length > 1 && (
         // Decorative: the figures are in the cards below and on each note's page.
-        // Taller from lg, where the hero shares a row with Cash flow's chart.
-        <div aria-hidden="true">
-          <div className="mt-4 flex h-12 items-end gap-[2px] lg:h-24">
+        // From lg it grows to fill the hero, which matches Cash flow's height.
+        <div aria-hidden="true" className="lg:flex lg:flex-1 lg:flex-col">
+          <div className="mt-4 flex h-12 items-end gap-[2px] lg:h-auto lg:min-h-24 lg:flex-1">
             {buckets.map((bucket) => (
               <span
                 key={bucket.key}

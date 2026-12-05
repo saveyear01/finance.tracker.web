@@ -13,6 +13,12 @@ import type { Kind } from '../types'
 const percentLabel = (percent: number, cents: number) =>
   percent === 0 && cents > 0 ? '<1%' : `${percent}%`
 
+/** "8% of income": what a note took out of the period's income (can pass 100%). */
+function ofIncome(cents: number, incomeCents: number): string {
+  const percent = Math.round((cents / incomeCents) * 100)
+  return `${percent === 0 && cents > 0 ? '<1' : percent}% of income`
+}
+
 /**
  * The notes as compact rows inside one card (redesigned 2026-11-11: one 52px
  * row per note, not a 74px card each), every row opening that note's page.
@@ -27,10 +33,13 @@ export function NoteRows({
   kind,
   shares,
   range,
+  incomeCents,
 }: {
   kind: Kind
   shares: Share[]
   range: AnalyticsRange
+  /** The period's income, for each expense note's share of it; null hides it (income, or none came in). */
+  incomeCents: number | null
 }) {
   const [expanded, setExpanded] = useState(false)
   const max = Math.max(1, ...shares.map((share) => share.cents))
@@ -48,7 +57,7 @@ export function NoteRows({
     <div className="-mx-4 -mb-4">
       <ul>
         {own.map((share) => (
-          <Row key={share.note ?? ''} kind={kind} share={share} range={range} max={max} />
+          <Row key={share.note ?? ''} kind={kind} share={share} range={range} max={max} incomeCents={incomeCents} />
         ))}
       </ul>
 
@@ -70,6 +79,7 @@ export function NoteRows({
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{smaller.length} smaller notes</span>
                 <Track cents={smallerCents} max={max} color={OTHERS_COLOR} />
+                {incomeCents !== null && <OfIncome cents={smallerCents} incomeCents={incomeCents} />}
               </span>
               <span className="text-right tabular-nums">
                 <span className="block font-semibold">{formatMoney(smallerCents / 100)}</span>
@@ -82,10 +92,10 @@ export function NoteRows({
           </li>
         ) : (
           smaller.map((share) => (
-            <Row key={share.note ?? ''} kind={kind} share={share} range={range} max={max} />
+            <Row key={share.note ?? ''} kind={kind} share={share} range={range} max={max} incomeCents={incomeCents} />
           ))
         )}
-        {noNote && <Row kind={kind} share={noNote} range={range} max={max} />}
+        {noNote && <Row kind={kind} share={noNote} range={range} max={max} incomeCents={incomeCents} />}
       </ul>
     </div>
   )
@@ -96,11 +106,13 @@ function Row({
   share,
   range,
   max,
+  incomeCents,
 }: {
   kind: Kind
   share: Share
   range: AnalyticsRange
   max: number
+  incomeCents: number | null
 }) {
   const { pathname, search } = useLocation()
   return (
@@ -120,6 +132,7 @@ function Row({
             {noteLabel(share.note)}
           </span>
           <Track cents={share.cents} max={max} color={share.color} />
+          {incomeCents !== null && <OfIncome cents={share.cents} incomeCents={incomeCents} />}
         </span>
         <span className="text-right tabular-nums">
           <span className="block font-semibold">{formatMoney(share.total)}</span>
@@ -130,6 +143,13 @@ function Row({
         <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
       </Link>
     </li>
+  )
+}
+
+/** Under the bar: the note's share of the period's income. */
+function OfIncome({ cents, incomeCents }: { cents: number; incomeCents: number }) {
+  return (
+    <span className="mt-1 block text-xs text-muted-foreground tabular-nums">{ofIncome(cents, incomeCents)}</span>
   )
 }
 
