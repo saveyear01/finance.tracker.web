@@ -32,7 +32,8 @@ import type { Fund } from '../types'
  * a rule you can see beats an option that's missing.
  *
  * `activity` is the allocation's entries, composed by the route: the ledger
- * lives in transactions, which already depends on funds.
+ * lives in transactions, which already depends on funds. `activityAction`
+ * sits at the end of its heading (the route's "Select range").
  *
  * From `lg` it is the right-hand pane beside the Funds list, laid out wider:
  * the name with Rename / Archive as a header, then the hero and the split
@@ -43,12 +44,14 @@ export function FundDetail({
   onEdit,
   onArchive,
   activity,
+  activityAction,
   walletIcon,
 }: {
   id: string | undefined
   onEdit: (fund: Fund) => void
   onArchive: (fund: Fund) => void
   activity: ReactNode
+  activityAction?: ReactNode
   /**
    * A wallet's logo for the "Where it sits" rows. Passed in by the route:
    * funds never imports wallets (wallets depends on funds), or the two
@@ -202,7 +205,10 @@ export function FundDetail({
 
   const activitySection = (
     <section className="space-y-3">
-      <h2 className="text-sm font-semibold">Activity</h2>
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Activity</h2>
+        {activityAction}
+      </div>
       {activity}
     </section>
   )

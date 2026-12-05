@@ -4,7 +4,8 @@ import { useParams } from 'react-router-dom'
 import { SplitView } from '@/components/layouts/split-view'
 import { ArchiveFundDrawer, FundDetail, FundDrawer, type Fund } from '@/features/funds'
 import { WalletAvatar } from '@/features/wallets'
-import { TransactionFeed } from '@/features/transactions'
+import { Button } from '@/components/ui/button'
+import { TransactionFeed, useRangeSelection } from '@/features/transactions'
 
 import { AllocationsList } from './allocations-list'
 
@@ -15,6 +16,9 @@ import { AllocationsList } from './allocations-list'
  * allocation holds. Composed here because the activity comes from
  * transactions, which already depends on funds.
  *
+ * "Select range" (2026-12-05, design/allocation-range-stats.html, variant B):
+ * tap the first and last entry of a run to see its In, Out and net cash flow.
+ *
  * On a big screen it opens beside the Allocations list (this row marked);
  * on a phone it is a page of its own. Same URL either way.
  */
@@ -22,6 +26,7 @@ export function AllocationDetailRoute() {
   const { fundId } = useParams()
   // Each doubles as its drawer's open state.
   const [editing, setEditing] = useState<Fund | null>(null)
+  const range = useRangeSelection(fundId)
   const [archiving, setArchiving] = useState<Fund | null>(null)
 
   return (
@@ -34,8 +39,14 @@ export function AllocationDetailRoute() {
             onEdit={setEditing}
             onArchive={setArchiving}
             walletIcon={(walletId) => <WalletAvatar walletId={walletId} size="xs" />}
+            activityAction={
+              <Button variant="ghost" size="sm" className="-mr-2 text-primary" onClick={range.toggle}>
+                {range.selecting ? 'Done' : 'Select range'}
+              </Button>
+            }
             activity={
               <TransactionFeed
+                range={range}
                 filter={{ fundId, excludeType: 'transfer' }}
                 empty={{
                   title: 'Nothing here yet',

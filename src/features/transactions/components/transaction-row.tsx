@@ -19,16 +19,21 @@ import type { Transaction } from '../types'
  *
  * Who recorded it isn't shown here — only in the entry's drawer.
  *
- * With `onSelect` the whole card is a button that opens the entry.
+ * With `onSelect` the whole card is a button that opens the entry. With
+ * `picked` it is one row of a range being picked (`useRangeSelection`): a
+ * round mark leads it — filled on an end — and a row in the range is tinted;
+ * `null` is a row outside it.
  */
 export function TransactionRow({
   entry,
   showDate = true,
   onSelect,
+  picked,
 }: {
   entry: Transaction
   showDate?: boolean
   onSelect?: (entry: Transaction) => void
+  picked?: 'end' | 'between' | null
 }) {
   const { label, icon: Icon } = describe(entry)
   const incoming = Number(entry.amount) > 0
@@ -36,8 +41,19 @@ export function TransactionRow({
   const before = [entry.note ? label : null, entry.fund_name].filter(Boolean).join(' · ')
   const date = showDate ? formatActivityDate(entry.date) : null
 
+  const picking = picked !== undefined
   const body = (
     <>
+      {picking && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'relative size-5 shrink-0 rounded-full border-2',
+            picked ? 'border-primary' : 'border-input',
+            picked === 'end' && 'bg-primary after:absolute after:inset-1 after:rounded-full after:bg-card',
+          )}
+        />
+      )}
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-muted">
         <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
       </span>
@@ -82,9 +98,11 @@ export function TransactionRow({
         <button
           type="button"
           onClick={() => onSelect(entry)}
+          aria-pressed={picking ? Boolean(picked) : undefined}
           className={cn(
             card,
             'transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+            picked && 'border-primary/40 bg-accent hover:bg-accent',
           )}
         >
           {body}

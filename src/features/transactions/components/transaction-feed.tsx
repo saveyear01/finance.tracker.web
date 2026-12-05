@@ -9,8 +9,10 @@ import { cn } from '@/lib/utils'
 
 import { useLoadMore } from '../hooks/use-load-more'
 import { useTransactionPages } from '../hooks/use-transactions'
+import type { RangeSelection } from '../hooks/use-range-selection'
 import { byDay, dayHeading } from '../lib/days'
 import type { Transaction, TransactionFilter } from '../types'
+import { RangeStatsBar } from './range-stats-bar'
 import { TransactionDrawer } from './transaction-drawer'
 import { TransactionRow } from './transaction-row'
 
@@ -28,15 +30,21 @@ const PAGE_SIZE = 20
  * the button that changes it (a search with no matches offers to clear it).
  * `keepPrevious` holds the old rows while a changed filter loads, dimmed —
  * for a search, so typing doesn't flash a skeleton.
+ *
+ * With `range` switched on (`useRangeSelection`, an allocation's page), a tap
+ * picks an end of a range instead of opening the entry, and `RangeStatsBar`
+ * gives the picked run's In, Out and net cash flow.
  */
 export function TransactionFeed({
   filter,
   empty,
   keepPrevious = false,
+  range,
 }: {
   filter?: TransactionFilter
   empty?: { title: string; description: string; action?: ReactNode }
   keepPrevious?: boolean
+  range?: RangeSelection
 } = {}) {
   const {
     transactions,
@@ -56,6 +64,22 @@ export function TransactionFeed({
     isFetchNextPageError,
     fetchNextPage,
   })
+
+  // The picked run, as positions in the list: an end that is no longer
+  // listed (deleted meanwhile) counts as not picked.
+  const picking = range?.selecting ?? false
+  const [firstId, secondId] = range?.ends ?? [null, null]
+  const first = picking && firstId ? transactions.findIndex((t) => t.id === firstId) : -1
+  const second = first >= 0 && secondId ? transactions.findIndex((t) => t.id === secondId) : -1
+  const from = second >= 0 ? Math.min(first, second) : first
+  const to = second >= 0 ? Math.max(first, second) : first
+  const pickedOf = (index: number, entry: Transaction) => {
+    if (!picking) return undefined
+    if (from < 0 || index < from || index > to) return null
+    return entry.id === firstId || entry.id === secondId ? 'end' : 'between'
+  }
+  const picked = second >= 0 ? transactions.slice(from, to + 1) : []
+  const indexOf = new Map(transactions.map((t, i) => [t.id, i]))
 
   if (isLoading) {
     return <div className="h-64 animate-pulse rounded-xl bg-muted" aria-hidden="true" />
@@ -87,6 +111,13 @@ export function TransactionFeed({
       className={cn('space-y-5 transition-opacity', isPlaceholderData && 'opacity-60')}
       aria-busy={isPlaceholderData || undefined}
     >
+      {picking && second < 0 && (
+        <p className="rounded-lg bg-accent px-3 py-2.5 text-sm text-accent-foreground" aria-live="polite">
+          {first < 0
+            ? 'Tap the first entry of the range.'
+            : 'Now tap the last one — or the same entry again for just that one.'}
+        </p>
+      )}
       {byDay(transactions).map((group) => (
         <section key={group.date} aria-label={dayHeading(group.date)} className="space-y-2">
           <h2 className="text-sm font-semibold text-muted-foreground">
@@ -98,7 +129,8 @@ export function TransactionFeed({
                 key={entry.id}
                 entry={entry}
                 showDate={false}
-                onSelect={setSelected}
+                onSelect={picking && range ? (e) => range.pick(e.id) : setSelected}
+                picked={pickedOf(indexOf.get(entry.id) ?? -1, entry)}
               />
             ))}
           </ul>
@@ -125,6 +157,8 @@ export function TransactionFeed({
           </p>
         )}
       </div>
+
+      {picked.length > 0 && range && <RangeStatsBar entries={picked} onClear={range.clear} />}
 
       <TransactionDrawer
         entry={selected}
