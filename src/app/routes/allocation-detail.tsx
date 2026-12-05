@@ -10,7 +10,9 @@ import { AllocationsList } from './allocations-list'
 
 /**
  * One allocation's page: its balance, where it sits, whether Home counts it,
- * and its own entries. Composed here because the activity comes from
+ * and its own entries — transfers left out (2026-12-05, the user's call): a
+ * transfer keeps the allocation on both legs, so it never changes what the
+ * allocation holds. Composed here because the activity comes from
  * transactions, which already depends on funds.
  *
  * On a big screen it opens beside the Allocations list (this row marked);
@@ -34,7 +36,7 @@ export function AllocationDetailRoute() {
             walletIcon={(walletId) => <WalletAvatar walletId={walletId} size="xs" />}
             activity={
               <TransactionFeed
-                filter={{ fundId }}
+                filter={{ fundId, excludeType: 'transfer' }}
                 empty={{
                   title: 'Nothing here yet',
                   description: 'Income, expenses and moves into or out of this allocation show up here.',

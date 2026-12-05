@@ -22,6 +22,7 @@ export function listTransactions({
   fundId,
   q,
   type,
+  excludeType,
   start,
   end,
 }: {
@@ -37,6 +38,7 @@ export function listTransactions({
         ...(fundId && { fund_id: fundId }),
         ...(q && { q }),
         ...(type && { type }),
+        ...(excludeType && { exclude_type: excludeType }),
         ...(start && { start }),
         ...(end && { end }),
       },

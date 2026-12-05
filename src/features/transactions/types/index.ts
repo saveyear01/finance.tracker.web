@@ -98,14 +98,16 @@ export type ActionKind = EditableAction
  * Narrows the activity. `walletId` / `fundId` to one wallet's or one
  * allocation's legs — what their own pages list (both together: that one
  * pair); the Transactions table adds a note search, a kind of action and a
- * period (YYYY-MM-DD, both ends inclusive). Every field is optional and they
- * all combine.
+ * period (YYYY-MM-DD, both ends inclusive). `excludeType` leaves one kind
+ * out (an allocation's page drops transfers). Every field is optional and
+ * they all combine.
  */
 export type TransactionFilter = {
   walletId?: string
   fundId?: string
   q?: string
   type?: ActionKind
+  excludeType?: ActionKind
   start?: string
   end?: string
 }
