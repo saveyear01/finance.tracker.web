@@ -19,8 +19,9 @@ import { useNavBadges } from './use-nav-badges'
  * screen readers and pointer users. Below 390px there isn't room for the
  * label, and the active item keeps the mint circle alone.
  *
- * Plan stands for Upcoming AND Debts, and returns to whichever was open last.
- * A red dot on it while a bill is overdue.
+ * Plan stands for Upcoming, Debts and Reminders, and returns to whichever was
+ * open last.
+ * A red dot on it while a bill or a reminder is overdue.
  */
 export function MobileTabBar() {
   const { pathname } = useLocation()
@@ -41,13 +42,14 @@ export function MobileTabBar() {
           {PILL_ITEMS.map(({ label, to, icon: Icon, end, matches }) => {
             const isActive = matches.some((m) => inSection(pathname, m, end))
             const href = label === 'Plan' ? lastPlanPath() : to
-            const dot = label === 'Plan' && badges.overdue > 0 && !isActive
+            const late = badges.overdue + badges.reminders
+            const dot = label === 'Plan' && late > 0 && !isActive
             return (
               <li key={label}>
                 <NavLink
                   to={href}
                   end={end}
-                  aria-label={dot ? `${label}, ${badges.overdue} overdue` : label}
+                  aria-label={dot ? `${label}, ${late} overdue` : label}
                   aria-current={isActive ? 'page' : undefined}
                   title={label}
                   className={cn(

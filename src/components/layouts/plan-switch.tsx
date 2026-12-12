@@ -4,12 +4,14 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useNavBadges } from './use-nav-badges'
 
 const KEY = 'plan-tab'
-type PlanPath = '/upcoming' | '/debts'
+type PlanPath = '/upcoming' | '/debts' | '/reminders'
+const PATHS: PlanPath[] = ['/upcoming', '/debts', '/reminders']
 
 /** Where the pill's Plan goes: the half of Plan open last, on this device. */
 export function lastPlanPath(): PlanPath {
   try {
-    return localStorage.getItem(KEY) === '/debts' ? '/debts' : '/upcoming'
+    const saved = localStorage.getItem(KEY)
+    return PATHS.find((path) => path === saved) ?? '/upcoming'
   } catch {
     return '/upcoming'
   }
@@ -24,25 +26,26 @@ function remember(path: PlanPath) {
 }
 
 /**
- * Plan's two tabs on a phone — Upcoming and Debts as one page, the way Funds
- * holds Wallets and Allocations (design/navigation-redesign.html). Each is
+ * Plan's tabs on a phone — Upcoming, Debts and Reminders (2026-12-12) as one
+ * page, the way Funds held Wallets and Allocations (design/navigation-redesign.html). Each is
  * still its own route, so a link or a reload lands where it should; this
  * only joins them under the one pill item. Hidden from `lg`, where the
  * sidebar lists both.
  */
 export function PlanSwitch() {
   const { pathname } = useLocation()
-  const { overdue } = useNavBadges()
-  const current: PlanPath = pathname.startsWith('/debts') ? '/debts' : '/upcoming'
+  const { overdue, reminders } = useNavBadges()
+  const current: PlanPath = PATHS.find((path) => pathname.startsWith(path)) ?? '/upcoming'
   useEffect(() => remember(current), [current])
 
   const tabs: { path: PlanPath; label: string; count?: number }[] = [
     { path: '/upcoming', label: 'Upcoming', count: overdue },
     { path: '/debts', label: 'Debts' },
+    { path: '/reminders', label: 'Reminders', count: reminders },
   ]
 
   return (
-    <nav aria-label="Plan" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 lg:hidden">
+    <nav aria-label="Plan" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 lg:hidden">
       {tabs.map(({ path, label, count }) => (
         <NavLink
           key={path}

@@ -1,5 +1,6 @@
 import {
   ArrowUpDown,
+  BellRing,
   CalendarClock,
   ChartColumn,
   ChartPie,
@@ -22,7 +23,7 @@ export const NAV_GROUPS: { id: Exclude<NavGroup, 'you'>; label: string }[] = [
 ]
 
 /** A live count beside an item — what needs attention, not decoration. */
-export type NavBadge = 'overdue' | 'behind' | 'overdrawn'
+export type NavBadge = 'overdue' | 'behind' | 'overdrawn' | 'reminders'
 
 export type NavItem = {
   label: string
@@ -62,6 +63,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Investments', to: '/investments', icon: TrendingUp, group: 'money', soon: true },
   { label: 'Upcoming', to: '/upcoming', icon: CalendarClock, group: 'plan', badge: 'overdue' },
   { label: 'Debts', to: '/debts', icon: Landmark, group: 'plan', badge: 'behind' },
+  // Dated notes about money (2026-12-12), Plan's third tab.
+  { label: 'Reminders', to: '/reminders', icon: BellRing, group: 'plan', badge: 'reminders' },
   { label: 'Profile', to: '/profile', icon: UserRound, group: 'you' },
 ]
 
@@ -87,7 +90,12 @@ export const PILL_ITEMS: PillItem[] = [
   { label: 'Wallets', to: '/wallets', icon: Wallet, matches: ['/wallets', '/allocations'] },
   { label: 'Activity', to: '/transactions', icon: ArrowUpDown, matches: ['/transactions'] },
   { label: 'Analytics', to: '/analytics', icon: ChartColumn, matches: ['/analytics'] },
-  { label: 'Plan', to: '/upcoming', icon: CalendarClock, matches: ['/upcoming', '/debts'] },
+  {
+    label: 'Plan',
+    to: '/upcoming',
+    icon: CalendarClock,
+    matches: ['/upcoming', '/debts', '/reminders'],
+  },
 ]
 
 /** Whether `pathname` is `section` or inside it. */

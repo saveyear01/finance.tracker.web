@@ -8,7 +8,9 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
+import { useCurrentUser } from '@/features/auth'
 import { PayDebtDrawer, useDebts, type Debt } from '@/features/debts'
+import { reminderWhenText, ReminderOverlays, useReminders, type Reminder } from '@/features/reminders'
 import { ACTION_META, ActionDrawer, type LedgerAction } from '@/features/transactions'
 import { PayDrawer, useDueNow, whenText, type Occurrence } from '@/features/upcoming'
 import { useWallets } from '@/features/wallets'
@@ -38,8 +40,9 @@ export function useNewEntry(): NewEntry {
  * "New entry" from anywhere (design/navigation-redesign.html, 2026-11-13) —
  * the phone's + beside the pill, the sidebar's button, the N key and the
  * command palette all open it. It records nothing itself: each choice opens
- * the existing `ActionDrawer`, `PayDrawer` or `PayDebtDrawer`, so the ledger
- * forms stay the only way money is recorded.
+ * the existing `ActionDrawer`, `PayDrawer` or `PayDebtDrawer` — or a
+ * reminder's own drawer — so the ledger forms stay the only way money is
+ * recorded.
  */
 export function NewEntryProvider({ children }: { children: ReactNode }) {
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -47,6 +50,11 @@ export function NewEntryProvider({ children }: { children: ReactNode }) {
   const [preset, setPreset] = useState<Preset>(null)
   const [bill, setBill] = useState<Occurrence | null>(null)
   const [debt, setDebt] = useState<Debt | null>(null)
+  const [reminderId, setReminderId] = useState<string | null>(null)
+  const { reminders, today } = useReminders()
+  const { user } = useCurrentUser()
+  // Read from the list each render, so the drawer follows what it changes.
+  const reminder = reminders.find((r) => r.id === reminderId) ?? null
 
   const record = useCallback((next: LedgerAction, nextPreset: Preset = null) => {
     setSheetOpen(false)
@@ -70,6 +78,12 @@ export function NewEntryProvider({ children }: { children: ReactNode }) {
           setSheetOpen(false)
           setDebt(next)
         }}
+        reminders={reminders}
+        today={today}
+        onReminder={(next) => {
+          setSheetOpen(false)
+          setReminderId(next.id)
+        }}
       />
       <ActionDrawer
         action={action}
@@ -80,6 +94,12 @@ export function NewEntryProvider({ children }: { children: ReactNode }) {
       />
       <PayDrawer occurrence={bill} onOpenChange={(open) => !open && setBill(null)} />
       <PayDebtDrawer debt={debt} onOpenChange={(open) => !open && setDebt(null)} />
+      <ReminderOverlays
+        reminder={reminder}
+        today={today}
+        youId={user?.id}
+        onClose={() => setReminderId(null)}
+      />
     </NewEntryContext.Provider>
   )
 }
@@ -93,12 +113,18 @@ function NewEntrySheet({
   onAction,
   onPayBill,
   onPayDebt,
+  reminders,
+  today: localDay,
+  onReminder,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onAction: (action: LedgerAction) => void
   onPayBill: (occurrence: Occurrence) => void
   onPayDebt: (debt: Debt) => void
+  reminders: Reminder[]
+  today: string
+  onReminder: (reminder: Reminder) => void
 }) {
   const { wallets } = useWallets()
   const { owed, today } = useDueNow()
@@ -113,6 +139,10 @@ function NewEntrySheet({
     .sort((a, b) => (a.schedule?.next_due ?? '').localeCompare(b.schedule?.next_due ?? ''))
   const bills = owed.slice(0, DUE_LIMIT)
   const debtRows = dueDebts.slice(0, Math.max(0, DUE_LIMIT - bills.length))
+  // Reminders overdue or due today, oldest first (the list is soonest first).
+  const dueReminders = reminders
+    .filter((r) => r.current && r.current.shows_on <= localDay)
+    .slice(0, DUE_LIMIT)
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
@@ -185,6 +215,30 @@ function NewEntrySheet({
               </ul>
             </section>
           )}
+
+          {dueReminders.length > 0 && (
+            <section aria-labelledby="new-entry-reminders" className="space-y-2">
+              <h3
+                id="new-entry-reminders"
+                className="text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+              >
+                Reminders
+              </h3>
+              <ul className="space-y-2">
+                {dueReminders.map((r) => (
+                  <li key={r.id}>
+                    <DueButton
+                      name={r.title}
+                      detail={reminderWhenText(r.current?.shows_on ?? localDay, r.due_time, localDay)}
+                      urgent={r.current?.status === 'overdue'}
+                      cta="Open"
+                      onClick={() => onReminder(r)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       </DrawerContent>
     </Drawer>
@@ -195,11 +249,14 @@ function DueButton({
   name,
   detail,
   urgent,
+  cta = 'Pay',
   onClick,
 }: {
   name: string
   detail: string
   urgent: boolean
+  /** What tapping does, said on the right. */
+  cta?: string
   onClick: () => void
 }) {
   return (
@@ -214,7 +271,7 @@ function DueButton({
           {detail}
         </span>
       </span>
-      <span className="text-xs font-semibold text-primary">Pay</span>
+      <span className="text-xs font-semibold text-primary">{cta}</span>
       <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
     </button>
   )

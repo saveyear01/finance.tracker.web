@@ -23,6 +23,7 @@ const BADGE: Record<NavBadge, { tone: string; text: (n: number) => string; sr: s
   // page's own "N payments behind".
   behind: { tone: 'bg-destructive/12 text-destructive', text: (n) => `${n} behind`, sr: 'behind' },
   overdrawn: { tone: 'bg-destructive text-destructive-foreground', text: String, sr: 'below zero' },
+  reminders: { tone: 'bg-destructive text-destructive-foreground', text: String, sr: 'overdue' },
 }
 
 /**
