@@ -3,7 +3,11 @@
  * showing what moved. Nothing outside `features/transactions` should import
  * from its subfolders directly.
  */
-export { ActionDrawer, type ExpenseVia } from './components/action-drawer'
+export {
+  ActionDrawer,
+  type ActionVia,
+  type ViaInput,
+} from './components/action-drawer'
 export { BalanceCard, type BalanceAllocation } from './components/balance-card'
 export type { PocketsBurst } from './components/pockets-canvas'
 export { QuickActions } from './components/quick-actions'
@@ -17,4 +21,10 @@ export { useListFilters } from './hooks/use-list-filters'
 export { useRangeSelection, type RangeSelection } from './hooks/use-range-selection'
 export { transactionKeys } from './api/transactions-keys'
 export { ACTION_META, localToday } from './lib/transaction-meta'
-export type { ActionKind, ExpenseInput, LedgerAction, Transaction, TransactionFilter, TransactionPage } from './types'
+export type {
+  ActionKind,
+  ExpenseInput,
+  IncomeInput,
+  ReallocationInput,
+  TransferInput,
+  LedgerAction, Transaction, TransactionFilter, TransactionPage } from './types'

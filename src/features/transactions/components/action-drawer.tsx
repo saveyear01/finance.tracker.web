@@ -210,14 +210,19 @@ function SplitPreview({
   )
 }
 
+/** What the drawer submits for each action it records. */
+export type ViaInput = IncomeInput | ExpenseInput | ReallocationInput | TransferInput
+
 /**
- * Another feature recording an expense through its own endpoint, with this
- * form as-is — how paying an upcoming expense works. The drawer shows the
- * caller's heading and submit label, starts on its amount, and hands the
- * finished expense to `submit`; the caller's mutation supplies the pending
- * and error state, and closes the drawer when it succeeds.
+ * Another feature recording an action through its own endpoint, with this
+ * form as-is — how paying an upcoming expense or a debt works (an expense),
+ * and how a reminder records what it's for (any of the four). The drawer
+ * shows the caller's heading and submit label, starts on its amount and
+ * `prefill`, and hands the finished action to `submit`; the caller's
+ * mutation supplies the pending and error state, and closes the drawer when
+ * it succeeds.
  */
-export type ExpenseVia = {
+export type ActionVia = {
   title: string
   description: string
   submitLabel: string
@@ -225,8 +230,22 @@ export type ExpenseVia = {
   amount: string
   /** Shown in the empty note field — what the note defaults to. */
   notePlaceholder?: string
+  /** Picked up front — a reminder's wallets and allocations. All can still
+   * be changed. */
+  prefill?: {
+    walletId?: string
+    toWalletId?: string
+    fundId?: string
+    toFundId?: string
+    autoAllocate?: boolean
+  }
   mutation: { isPending: boolean; isError: boolean; error: unknown; reset: () => void }
-  submit: (input: ExpenseInput) => void
+  /**
+   * The action's input, as typed for the drawer's `action` (an expense's for
+   * 'expense'…). Method syntax on purpose: a caller that only ever opens one
+   * action may declare just that action's input.
+   */
+  submit(input: ViaInput): void
 }
 
 /**
@@ -247,8 +266,8 @@ export type ExpenseVia = {
  * what's available as if the action had never happened — an expense of
  * ₱40 from a fund now holding ₱60 may grow to ₱100.
  *
- * With `via` (and `action` 'expense'), it's the expense form for another
- * feature's endpoint — see `ExpenseVia`.
+ * With `via`, it's the form for another feature's endpoint — see
+ * `ActionVia`.
  */
 export function ActionDrawer({
   action,
@@ -262,8 +281,8 @@ export function ActionDrawer({
   action: EditableAction | null
   /** Every leg of the action being edited; null when recording a new one. */
   editing?: Transaction[] | null
-  /** Record the expense through someone else's endpoint instead. */
-  via?: ExpenseVia | null
+  /** Record it through someone else's endpoint instead. */
+  via?: ActionVia | null
   /** Picked up front when recording — from a wallet's or an allocation's own
    * page, so "Expense" there starts from that wallet or allocation. */
   preset?: { walletId?: string; fundId?: string } | null
@@ -377,14 +396,19 @@ export function ActionDrawer({
       reset(editValues(action, editing))
       return
     }
+    const prefill = via?.prefill
     reset({
       action,
-      wallet_id: preset?.walletId ?? (activeWallets.length === 1 ? activeWallets[0].id : ''),
-      to_wallet_id: '',
-      fund_id: preset?.fundId ?? '',
-      to_fund_id: '',
+      wallet_id:
+        prefill?.walletId ??
+        preset?.walletId ??
+        (activeWallets.length === 1 ? activeWallets[0].id : ''),
+      to_wallet_id: prefill?.toWalletId ?? '',
+      fund_id: prefill?.fundId ?? preset?.fundId ?? '',
+      to_fund_id: prefill?.toFundId ?? '',
       // Income from an allocation's page goes to that allocation, not split.
-      auto_allocate: action === 'income' && rules.length > 0 && !preset?.fundId,
+      auto_allocate:
+        prefill?.autoAllocate ?? (action === 'income' && rules.length > 0 && !preset?.fundId),
       amount: via?.amount ?? '',
       note: '',
       date: localToday(),
@@ -525,6 +549,7 @@ export function ActionDrawer({
         ? { ...common, wallet_id: values.wallet_id, auto_allocate: true }
         : { ...common, wallet_id: values.wallet_id, fund_id: values.fund_id }
       if (editing) saveEdit(input)
+      else if (via) via.submit(input)
       else recordIncome.mutate(input, done)
     } else if (action === 'expense' || action === 'adjustment') {
       const input: ExpenseInput | AdjustmentInput = {
@@ -544,6 +569,7 @@ export function ActionDrawer({
         to_fund_id: values.to_fund_id,
       }
       if (editing) saveEdit(input)
+      else if (via) via.submit(input)
       else reallocate.mutate(input, done)
     } else {
       const input: TransferInput = {
@@ -553,6 +579,7 @@ export function ActionDrawer({
         fund_id: values.fund_id,
       }
       if (editing) saveEdit(input)
+      else if (via) via.submit(input)
       else transfer.mutate(input, done)
     }
   })
