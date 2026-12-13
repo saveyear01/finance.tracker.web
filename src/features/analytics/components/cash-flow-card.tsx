@@ -1,4 +1,6 @@
 import { format } from 'date-fns'
+import { ArrowDown, ArrowUp } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { env } from '@/config/env'
@@ -63,10 +65,24 @@ function niceCeil(cents: number): number {
 
 const signed = (cents: number) => `${cents > 0 ? '+' : cents < 0 ? '−' : ''}${formatMoney(Math.abs(cents) / 100)}`
 
+/** A net % ("19%", "−4%"), the app's minus sign. */
+const percent = (rate: number) => `${rate < 0 ? '−' : ''}${Math.abs(rate)}%`
+
+/** Net as a whole % of what came in, rounded once so every difference is between the numbers on screen; null with no income. */
+const netRate = (net: number, income: number) => (income > 0 ? Math.round((net / income) * 100) : null)
+
 /**
  * Money in against money out, month by month, with net cash flow (in − out)
- * as a line over the bars, and the period's net under the chart. A month is a
- * button: tapping it opens that month.
+ * as a line over the bars and each month's net % (net ÷ income) under its
+ * name. A month is a button: tapping it opens that month. The lower half of
+ * the page's first card, under the hero (merged 2026-12-13).
+ *
+ * Under the chart (added 2026-12-13, mockup
+ * `design/analytics-cash-flow-combined.html`): the period's net; for a month,
+ * how its net % moved from the month before, in percentage points; and the
+ * AVERAGE over the months on screen that are over — net over income, so a
+ * month with no income can't break it — also drawn as a dashed line at the
+ * average net amount.
  *
  * Bars and line share ONE scale, labelled on the right, so every number on
  * the axis is true for both (decided 2026-12-05 over a separate scale for the
@@ -90,7 +106,11 @@ export function CashFlowCard({
   const expense = useSummary('expense', window)
 
   if (!income.data || !expense.data) {
-    return <Skeleton className="h-56 w-full rounded-xl" />
+    return (
+      <div className="p-4">
+        <Skeleton className="h-72 w-full rounded-xl" />
+      </div>
+    )
   }
 
   const today = localToday()
@@ -100,7 +120,8 @@ export function CashFlowCard({
   const months = [...new Set([...inMonths.keys(), ...outMonths.keys()])].sort().map((key) => {
     const inc = inMonths.get(key) ?? 0
     const out = outMonths.get(key) ?? 0
-    return { key, inc, out, net: inc - out, date: fromIso(`${key}-01`), ongoing: key === thisMonth }
+    const net = inc - out
+    return { key, inc, out, net, rate: netRate(net, inc), date: fromIso(`${key}-01`), ongoing: key === thisMonth }
   })
   const picked = range.unit === 'month' ? range.window.start.slice(0, 7) : null
 
@@ -120,11 +141,30 @@ export function CashFlowCard({
 
   const kept = within(income.data.days, range.window) - within(expense.data.days, range.window)
   const received = within(income.data.days, range.window)
-  const keptShare = received > 0 ? Math.round((kept / received) * 100) : null
+  const keptShare = netRate(kept, received)
   const ongoing = range.window.start <= today && today <= range.window.end
 
+  // A picked month against the one before it (always on screen: the six end at the pick).
+  const pickedIndex = months.findIndex((m) => m.key === picked)
+  const pickedMonth = pickedIndex >= 0 ? months[pickedIndex] : undefined
+  const before = pickedIndex > 0 ? months[pickedIndex - 1] : undefined
+  const compared = pickedMonth && before ? { from: before, to: pickedMonth } : null
+
+  // The average of the months on screen that are over: the one in progress
+  // would drag it down, and later ones have nothing yet.
+  const full = months.filter((m) => m.key < thisMonth)
+  const fullNet = full.reduce((sum, m) => sum + m.net, 0)
+  const average =
+    full.length > 0
+      ? { net: Math.round(fullNet / full.length), rate: netRate(fullNet, full.reduce((sum, m) => sum + m.inc, 0)) }
+      : null
+  // Its "avg" label on the scale, unless it would sit on another label.
+  const averageLabel = average !== null && ticks.every((tick) => Math.abs(y(tick) - y(average.net)) >= 8)
+  // Twelve months' net % don't fit across a phone; they're in each month's label.
+  const ratesFit = months.length <= 6
+
   return (
-    <section className="space-y-3 card-surface p-4 text-card-foreground">
+    <section className="space-y-3 p-4">
       <h2 className="flex items-baseline justify-between gap-2 text-sm font-semibold">
         Cash flow
         <span className="text-xs font-normal text-muted-foreground">
@@ -134,7 +174,7 @@ export function CashFlowCard({
 
       <div className="flex gap-1.5">
         <div className="min-w-0 flex-1">
-          <div className="relative h-36">
+          <div className="relative h-52 lg:h-60">
             {/* The axis, under the columns. */}
             {ticks.map((tick) => (
               <span
@@ -152,7 +192,7 @@ export function CashFlowCard({
                   key={m.key}
                   type="button"
                   onClick={() => onPickMonth(monthOf(m.date))}
-                  aria-label={`${format(m.date, 'MMMM yyyy')}${m.ongoing ? ' so far' : ''}: in ${formatMoney(m.inc / 100)}, out ${formatMoney(m.out / 100)}, net ${signed(m.net)}`}
+                  aria-label={`${format(m.date, 'MMMM yyyy')}${m.ongoing ? ' so far' : ''}: in ${formatMoney(m.inc / 100)}, out ${formatMoney(m.out / 100)}, net ${signed(m.net)}${m.rate !== null ? `, ${percent(m.rate)} of income` : ''}`}
                   aria-current={m.key === picked ? 'true' : undefined}
                   className={cn(
                     'relative h-full min-w-0 flex-1 rounded-lg transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50',
@@ -169,6 +209,14 @@ export function CashFlowCard({
                 </button>
               ))}
             </div>
+
+            {average !== null && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-muted-foreground/80"
+                style={{ top: `${y(average.net)}%` }}
+              />
+            )}
 
             {/* Net: every full month joined, then a dashed step into the month in progress. */}
             <svg
@@ -253,19 +301,48 @@ export function CashFlowCard({
               </span>
             ))}
           </div>
+          <div
+            className={cn('flex text-[10.5px] text-muted-foreground tabular-nums', !ratesFit && 'hidden lg:flex')}
+            aria-hidden="true"
+          >
+            {months.map((m) => (
+              <span
+                key={m.key}
+                className={cn(
+                  'min-w-0 flex-1 text-center',
+                  m.key === picked && 'font-bold text-foreground',
+                  m.rate !== null && m.rate < 0 && 'text-destructive',
+                  m.ongoing && 'italic',
+                )}
+              >
+                {m.rate === null ? '—' : percent(m.rate)}
+              </span>
+            ))}
+          </div>
         </div>
 
         {/* The shared scale, right. */}
-        <div className="relative h-36 w-9 shrink-0 text-[10px] text-muted-foreground tabular-nums" aria-hidden="true">
+        <div
+          className="relative h-52 w-9 shrink-0 text-[10px] text-muted-foreground tabular-nums lg:h-60"
+          aria-hidden="true"
+        >
           {ticks.map((tick) => (
             <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: `${y(tick)}%` }}>
               {axisLabel(tick)}
             </span>
           ))}
+          {averageLabel && (
+            <span
+              className="absolute right-0 -translate-y-1/2 bg-card pl-0.5 font-bold"
+              style={{ top: `${y(average.net)}%` }}
+            >
+              avg
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="flex gap-4 text-xs text-muted-foreground" aria-hidden="true">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs whitespace-nowrap text-muted-foreground" aria-hidden="true">
         <span className="inline-flex items-center gap-1.5">
           <i className="size-2.5 rounded-[3px] bg-success" />
           In
@@ -280,22 +357,104 @@ export function CashFlowCard({
           </i>
           Net
         </span>
+        {average !== null && (
+          <span className="inline-flex items-center gap-1.5">
+            <i className="w-4 border-t-[1.5px] border-dashed border-muted-foreground" />
+            Average net
+          </span>
+        )}
+        <span className={cn(!ratesFit && 'hidden lg:inline')}>% · net of income</span>
       </div>
 
-      {received === 0 && kept === 0 ? (
-        <p className="border-t border-border pt-3 text-sm text-muted-foreground">
-          Nothing came in or went out {range.unit === 'month' ? 'this month' : 'in this period'}.
-        </p>
-      ) : (
-        <div className="flex items-baseline justify-between gap-3 border-t border-border pt-3 text-sm">
-          <span className="text-muted-foreground">Net cash flow{ongoing && ' so far'}</span>
-          <span className={cn('font-semibold tabular-nums', kept >= 0 ? 'text-success' : 'text-destructive')}>
-            {signed(kept)}
-            {keptShare !== null && kept >= 0 && ` · ${keptShare}%`}
-          </span>
-        </div>
-      )}
+      <div className={cn('grid grid-cols-2 gap-2 pt-1', compared ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
+        <Stat
+          className="col-span-2 lg:col-span-1"
+          label={`Net cash flow${ongoing ? ' so far' : ''}`}
+          value={signed(kept)}
+          tone={kept > 0 ? 'up' : kept < 0 ? 'down' : undefined}
+          note={
+            received === 0 && kept === 0
+              ? `Nothing came in or went out ${range.unit === 'month' ? 'this month' : 'in this period'}`
+              : keptShare === null
+                ? 'Nothing came in'
+                : keptShare >= 0
+                  ? `${keptShare}% of income kept`
+                  : `${percent(keptShare)} of income`
+          }
+        />
+        {compared && (
+          <Stat
+            label={`vs ${format(compared.from.date, 'MMMM')}`}
+            {...pointsChange(compared.from, compared.to)}
+          />
+        )}
+        {average !== null && (
+          <Stat
+            className={cn(!compared && 'col-span-2 lg:col-span-1')}
+            label={`${full.length}-month average`}
+            value={average.rate === null ? '—' : percent(average.rate)}
+            note={`${signed(average.net)} net a month`}
+          />
+        )}
+      </div>
     </section>
+  )
+}
+
+type MonthFlow = { date: Date; rate: number | null }
+
+/** How the net % moved from one month to the next, in percentage points. */
+function pointsChange(from: MonthFlow, to: MonthFlow): { value: ReactNode; tone?: 'up' | 'down'; note: string } {
+  if (from.rate === null || to.rate === null) {
+    return { value: '—', note: `${format(from.rate === null ? from.date : to.date, 'MMMM')} had no income` }
+  }
+  const points = to.rate - from.rate
+  const note = `${percent(from.rate)} → ${percent(to.rate)} net`
+  if (points === 0) return { value: 'Same', note }
+  return {
+    value: (
+      <>
+        {points > 0 ? <ArrowUp className="size-4" aria-hidden="true" /> : <ArrowDown className="size-4" aria-hidden="true" />}
+        <span className="sr-only">{points > 0 ? 'Up' : 'Down'}</span>
+        {Math.abs(points)} {Math.abs(points) === 1 ? 'pt' : 'pts'}
+      </>
+    ),
+    tone: points > 0 ? 'up' : 'down',
+    note,
+  }
+}
+
+/**
+ * One figure under the chart. Its value is 20px bold — large text — so the
+ * green and red on the muted tile clear 3:1 (green alone is 4.3:1 there).
+ */
+function Stat({
+  label,
+  value,
+  note,
+  tone,
+  className,
+}: {
+  label: string
+  value: ReactNode
+  note: string
+  tone?: 'up' | 'down'
+  className?: string
+}) {
+  return (
+    <div className={cn('min-w-0 rounded-xl bg-muted px-3 py-2.5', className)}>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p
+        className={cn(
+          'mt-0.5 flex items-center gap-1 text-xl font-bold tabular-nums',
+          tone === 'up' && 'text-success',
+          tone === 'down' && 'text-destructive',
+        )}
+      >
+        {value}
+      </p>
+      <p className="text-xs text-muted-foreground tabular-nums">{note}</p>
+    </div>
   )
 }
 
@@ -303,7 +462,7 @@ export function CashFlowCard({
 function Bar({ cents, top, className }: { cents: number; top: number; className: string }) {
   return (
     <span
-      className={cn('w-2 max-w-[40%] rounded-t-[3px]', cents > 0 ? className : 'bg-border')}
+      className={cn('w-3 max-w-[40%] rounded-t-[3px] lg:w-4', cents > 0 ? className : 'bg-border')}
       style={{ height: cents > 0 && top > 0 ? `${Math.max(2, (cents / top) * 100)}%` : '2px' }}
     />
   )

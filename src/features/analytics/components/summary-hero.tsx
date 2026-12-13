@@ -3,16 +3,16 @@ import { ArrowDown, ArrowUp } from 'lucide-react'
 import { localToday } from '@/features/transactions'
 import { formatMoney } from '@/lib/money'
 
-import { bucketsOf } from '../lib/buckets'
 import { countOf, KIND_WORDS } from '../lib/kinds'
 import { elapsedDays, previousPhrase, rangePhrase, type AnalyticsRange } from '../lib/ranges'
-import type { DayTotal, Kind } from '../types'
+import type { Kind } from '../types'
 
 /**
- * The period at a glance, on the dark card: the total with its centavos
- * dimmed, the change against the previous period, the count and (for a
- * month) the average per day so far, and a bar for every day — or every
- * month, for a year — so the shape of the period reads before any number.
+ * The period at a glance, the dark top of the page's first card (Cash flow
+ * is the rest of it): the total with its centavos dimmed, the change against
+ * the previous period, and the count and (for a month) the average per day
+ * so far. Its bar for every day was dropped on 2026-12-13 when it joined Cash
+ * flow (the user's call); the calendar and each note's page have the days.
  *
  * The change is a neutral chip, not red or green: more spending isn't always
  * bad (a yearly bill), and colour alone would say otherwise.
@@ -22,7 +22,6 @@ export function SummaryHero({
   range,
   total,
   count,
-  days,
   previousTotal,
 }: {
   kind: Kind
@@ -30,7 +29,6 @@ export function SummaryHero({
   /** Decimal strings, or undefined while loading. */
   total: string | undefined
   count: number | undefined
-  days: DayTotal[] | undefined
   previousTotal: string | undefined
 }) {
   const words = KIND_WORDS[kind]
@@ -46,14 +44,8 @@ export function SummaryHero({
   const ongoing = range.window.start <= today && today < range.window.end
   const perDay = range.unit === 'month' && elapsed > 0 && totalCents > 0 ? totalCents / elapsed : null
 
-  const { buckets, monthly } = bucketsOf(days ?? [])
-  const max = Math.max(1, ...buckets.map((bucket) => bucket.total))
-  const todayKey = monthly ? today.slice(0, 7) : today
-
   return (
-    // From lg the hero fills its grid row, so it stands as tall as Cash flow
-    // beside it; the day bars take up the extra height.
-    <section className="rounded-2xl bg-secondary p-5 pb-4 text-secondary-foreground lg:flex lg:h-full lg:flex-col">
+    <div className="bg-secondary p-5 pb-4 text-secondary-foreground">
       <p className="text-sm opacity-80">
         {words.verb} {rangePhrase(range)}
         {ongoing && ' · so far'}
@@ -90,34 +82,6 @@ export function SummaryHero({
           </span>
         )}
       </div>
-
-      {buckets.length > 1 && (
-        // Decorative: the figures are in the cards below and on each note's page.
-        // From lg it grows to fill the hero, which matches Cash flow's height.
-        <div aria-hidden="true" className="lg:flex lg:flex-1 lg:flex-col">
-          <div className="mt-4 flex h-12 items-end gap-[2px] lg:h-auto lg:min-h-24 lg:flex-1">
-            {buckets.map((bucket) => (
-              <span
-                key={bucket.key}
-                title={`${bucket.title}: ${formatMoney(bucket.total)}`}
-                className={
-                  bucket.total > 0
-                    ? 'min-h-[3px] flex-1 rounded-t-[2px] bg-secondary-accent'
-                    : 'h-[3px] flex-1 rounded-t-[2px] bg-secondary-foreground/15'
-                }
-                style={{
-                  height: bucket.total > 0 ? `${Math.max(8, (bucket.total / max) * 100)}%` : undefined,
-                  opacity: bucket.key > todayKey ? 0.35 : undefined,
-                }}
-              />
-            ))}
-          </div>
-          <div className="mt-1 flex justify-between text-[10.5px] tabular-nums opacity-60">
-            <span>{buckets[0].short}</span>
-            <span>{buckets[buckets.length - 1].short}</span>
-          </div>
-        </div>
-      )}
-    </section>
+    </div>
   )
 }

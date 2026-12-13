@@ -23,13 +23,15 @@ import { SummaryHero } from './summary-hero'
  * Income, for one period — a month or year stepped back and forth, or a
  * custom range:
  *
- * 1. the hero: the total, the change against the previous period, and a bar
- *    for every day;
- * 2. cash flow: money in against money out by month, net cash flow as a line
- *    over the bars, and the period's net — the one place the two tabs meet;
- * 3. the breakdown by note (the note being an entry's type, decided
+ * 1. one card, the full width (merged 2026-12-13, the user's call): the hero
+ *    on its dark top — the total and the change against the previous period
+ *    (its bar for every day dropped) — then cash flow: money in against money
+ *    out by month, net cash flow as a line over the bars, each month's net %,
+ *    and the period's net, its change from the month before and the average —
+ *    the one place the two tabs meet;
+ * 2. the breakdown by note (the note being an entry's type, decided
  *    2026-11-08): a donut and compact rows, the long tail folded;
- * 4. for a month, a calendar of the days.
+ * 3. for a month, a calendar of the days, beside the breakdown from lg.
  *
  * "Paid from" and the biggest entries were removed on 2026-12-05 (the user's
  * call, to keep the page to what serves growing net cash flow).
@@ -74,11 +76,11 @@ export function AnalyticsOverview() {
       </div>
 
       {/*
-        One column on a phone; from lg a six-track grid: hero 4 + Cash flow 2,
-        then the breakdown under the hero (the same width) and, for a month,
-        the calendar under Cash flow. Each cell is a wrapper so a card that
-        renders a hint beside it (the breakdown) stays one cell. `items-start`:
-        a short card keeps its height rather than stretching over empty space.
+        One column on a phone; from lg a six-track grid: the hero + Cash flow
+        card across all six, then the breakdown (4) and, for a month, the
+        calendar beside it (2). Each cell is a wrapper so a card that renders a
+        hint beside it (the breakdown) stays one cell. `items-start`: a short
+        card keeps its height rather than stretching over empty space.
       */}
       <div
         className={cn(
@@ -87,16 +89,17 @@ export function AnalyticsOverview() {
         )}
         aria-busy={stale || undefined}
       >
-        {/* Stretched to the row, so the hero is as tall as Cash flow beside it. */}
-        <div className="lg:col-span-4 lg:self-stretch">
+        <div className="overflow-hidden card-surface text-card-foreground lg:col-span-6">
           <SummaryHero
             kind={kind}
             range={range}
             total={current?.total}
             count={current?.count}
-            days={currentSummary?.days}
             previousTotal={previous.data?.kind === kind ? previous.data.total : undefined}
           />
+          {/* Kept for an empty period too: other months still hold true, and
+              each is a way to one with data. */}
+          {!error && <CashFlowCard range={range} onPickMonth={setRange} />}
         </div>
 
         {error ? (
@@ -104,15 +107,9 @@ export function AnalyticsOverview() {
             <AlertDescription>{getApiErrorMessage(error, 'Could not load these figures.')}</AlertDescription>
           </Alert>
         ) : !current || !currentSummary ? (
-          <Skeleton className="h-64 w-full rounded-xl lg:col-span-2" />
+          <Skeleton className="h-64 w-full rounded-xl lg:col-span-4" />
         ) : (
           <>
-            {/* Kept for an empty period too: other months still hold true, and
-                each is a way to one with data. */}
-            <div className="lg:col-span-2">
-              <CashFlowCard range={range} onPickMonth={setRange} />
-            </div>
-
             {shares.length === 0 ? (
               // Everything below collapses into this one card (rule C).
               <div className="lg:col-span-6">
