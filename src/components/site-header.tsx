@@ -8,6 +8,7 @@ import { env } from '@/config/env'
 import { ProfileLink } from '@/components/layouts/profile-link'
 import { inPill, inSection, matchSubPage, NAV_ITEMS } from '@/config/navigation'
 import { useCurrentUser } from '@/features/auth'
+import { SyncStatus } from '@/features/sync'
 
 /** Navigation state a link can pass so a sub-page's back button returns to it. */
 type BackState = { from?: string }
@@ -99,6 +100,7 @@ export function SiteHeader() {
               title
             )}
           </h1>
+          <SyncStatus className="ml-auto" />
         </div>
       </header>
 
@@ -128,7 +130,7 @@ export function SiteHeader() {
         ) : (
           <h1 className="truncate text-lg font-semibold">{title}</h1>
         )}
-        {/* Where the reference puts its round header actions. */}
+        <SyncStatus className="ml-auto" />
       </header>
     </>
   )

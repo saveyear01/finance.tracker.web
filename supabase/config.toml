@@ -1,0 +1,5 @@
+# For `supabase functions deploy` / `supabase db push`, run from web/.
+project_id = "ierfymfxknvduaiqkwnc"
+
+[functions.api]
+verify_jwt = true

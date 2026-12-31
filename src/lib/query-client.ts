@@ -19,11 +19,14 @@ function shouldRetry(failureCount: number, error: unknown): boolean {
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      // Answered from this device, so never held back for a connection.
+      networkMode: 'always',
       staleTime: 60_000,
       refetchOnWindowFocus: false,
       retry: shouldRetry,
     },
     mutations: {
+      networkMode: 'always',
       retry: false,
     },
   },

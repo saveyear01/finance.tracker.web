@@ -6,7 +6,11 @@
     "module": "esnext",
     "types": ["vite/client"],
     "allowArbitraryExtensions": true,
-    "skipLibCheck": true,    "paths": { "@/*": ["./src/*"] },
+    "skipLibCheck": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "@engine/*": ["./supabase/functions/api/engine/*"]
+    },
 
     /* Bundler mode */
     "moduleResolution": "bundler",

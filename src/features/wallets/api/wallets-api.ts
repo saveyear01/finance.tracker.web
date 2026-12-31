@@ -58,11 +58,7 @@ export function removeWalletLogo(id: string): Promise<Wallet> {
   return unwrap(apiClient.delete<Wallet>(`/wallets/${id}/logo/`))
 }
 
-/**
- * The logo as a data URL, fetched like every other API call (credentials
- * included). Not a plain `<img src>` at the API: where the API is another
- * site, a browser may withhold its cookies from an image request.
- */
+/** The logo as a data URL: kept on this device, so it shows offline too. */
 export async function fetchWalletLogo(url: string): Promise<string> {
   const response = await apiClient.get<Blob>(url, { responseType: 'blob' })
   return new Promise((resolve, reject) => {

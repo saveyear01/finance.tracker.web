@@ -1,77 +1,13 @@
-import axios, {
-  AxiosError,
-  type AxiosResponse,
-  type InternalAxiosRequestConfig,
-} from 'axios'
+import axios, { type AxiosResponse } from 'axios'
 
-import { env } from '@/config/env'
+import { offlineAdapter } from '@/lib/offline/adapter'
 
 /**
- * The API authenticates with HTTP-only JWT cookies (`access_token` /
- * `refresh_token`), so every request must carry credentials and no token is
- * ever readable from JS.
+ * How every feature reads and changes data: the calls of a REST API, answered
+ * by this device's copy of the data and synced with Supabase behind it. See
+ * `lib/offline`.
  */
-export const apiClient = axios.create({
-  baseURL: env.API_URL,
-  withCredentials: true,
-  headers: { 'Content-Type': 'application/json' },
-})
-
-/**
- * Paths that must never trigger a refresh-and-retry cycle.
- *
- * This matters more than it looks: a failed login answers **401**, the same
- * status as an expired session. Without this list, wrong credentials would
- * kick off a refresh and silently replay the login.
- */
-const AUTH_PATHS = ['/auth/login/', '/auth/logout/', '/auth/token/refresh/']
-
-type RetriableConfig = InternalAxiosRequestConfig & { _retry?: boolean }
-
-/**
- * A single in-flight refresh shared by every request that got a 401, so a
- * burst of parallel queries triggers one refresh instead of N.
- */
-let refreshPromise: Promise<void> | null = null
-
-function refreshSession(): Promise<void> {
-  refreshPromise ??= apiClient
-    .post('/auth/token/refresh/')
-    .then(() => undefined)
-    .finally(() => {
-      refreshPromise = null
-    })
-
-  return refreshPromise
-}
-
-apiClient.interceptors.response.use(
-  (response) => response,
-  async (error: AxiosError) => {
-    const config = error.config as RetriableConfig | undefined
-
-    const isRefreshable =
-      error.response?.status === 401 &&
-      config &&
-      !config._retry &&
-      !AUTH_PATHS.some((path) => config.url?.includes(path))
-
-    if (!isRefreshable) {
-      return Promise.reject(error)
-    }
-
-    config._retry = true
-
-    try {
-      await refreshSession()
-      return await apiClient(config)
-    } catch {
-      // Refresh failed — the session is genuinely gone. Surface the original
-      // 401 and let the route guard redirect to /login.
-      return Promise.reject(error)
-    }
-  },
-)
+export const apiClient = axios.create({ adapter: offlineAdapter })
 
 /**
  * Every error this API returns shares one envelope, including framework-raised
