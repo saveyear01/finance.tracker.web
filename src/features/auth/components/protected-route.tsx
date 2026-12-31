@@ -7,9 +7,9 @@ import { bootIsShowing } from '@/lib/boot'
 import { useCurrentUser } from '../hooks/use-current-user'
 
 /**
- * Gate for routes that require a session. The check is a real request to
- * `/users/me/` — there is no client-readable token to inspect, since the API
- * keeps the JWTs in HTTP-only cookies.
+ * Gate for routes that require a session: whoever `useCurrentUser` finds on
+ * this device. The server checks the session itself on every sync, and ending
+ * it there signs this device out.
  */
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useCurrentUser()

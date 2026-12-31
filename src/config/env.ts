@@ -3,11 +3,10 @@
  * never touches `import.meta.env` directly.
  */
 export const env = {
-  /**
-   * Base URL of the API. Defaults to `/api`, which the Vite dev server
-   * proxies to FastAPI on :8000 (see `vite.config.ts`).
-   */
-  API_URL: import.meta.env.VITE_API_URL ?? '/api',
+  /** The Supabase project: sign-in, and the `api` Edge Function. */
+  SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL as string,
+  /** The publishable key. Public by design — it opens no data on its own. */
+  SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string,
   APP_NAME: import.meta.env.VITE_APP_NAME ?? 'Finance Tracker',
   /**
    * ISO 4217 code every amount is displayed in. One currency for the whole

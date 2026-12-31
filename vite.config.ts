@@ -46,18 +46,10 @@ export default defineConfig({
         globIgnores: ['splash/**'],
         cleanupOutdatedCaches: true,
         /*
-         * Two deliberate omissions, both about auth:
-         *
-         * 1. No runtimeCaching rule for /api. Every API response here is
-         *    per-user and cookie-authenticated; caching one would let the next
-         *    person to open the app on a shared device read the last one's
-         *    data. Offline reads of last-synced balances will need a
-         *    per-user store, not a blanket HTTP cache.
-         * 2. The SPA navigation fallback must never answer an /api URL, or a
-         *    signed-out API call would resolve to the HTML shell instead of a
-         *    401 and the route guard would never fire.
+         * No runtimeCaching for Supabase: this worker only keeps the app
+         * itself. The data's offline copy is per account, in IndexedDB
+         * (`lib/offline`), so signing out can remove it.
          */
-        navigateFallbackDenylist: [/^\/api/],
       },
       // A service worker in dev is a classic source of "why isn't my change
       // showing". Test the PWA against `npm run build && npm run preview`.
@@ -67,28 +59,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
+      // The rules, shared with the `api` Edge Function that runs them online.
+      '@engine': path.resolve(import.meta.dirname, './supabase/functions/api/engine'),
     },
   },
-  // The web ports sit one above marginlab's (8100 / 8200). The API is on 8000
-  // like marginlab's, so only one of the two backends can run at a time.
-  server: {
-    port: 8101,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-    },
-  },
-  // `vite preview` does not inherit `server.proxy`, and previewing the built
-  // app is how the service worker gets tested — so it needs its own.
-  preview: {
-    port: 8201,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-    },
-  },
+  server: { port: 8101 },
+  preview: { port: 8201 },
 })

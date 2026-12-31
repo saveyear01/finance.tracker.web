@@ -4,8 +4,9 @@ import { authKeys } from '../api/auth-keys'
 import { getCurrentUser } from '../api/auth-api'
 
 /**
- * The signed-in user. Because the session lives in HTTP-only cookies, this
- * query *is* the source of truth for "am I logged in?" — a 401 means no.
+ * The signed-in user, from this device's copy — so a launch with no connection
+ * still knows. This query *is* the source of truth for "am I logged in?": a
+ * 401 means no.
  */
 export function useCurrentUser() {
   const query = useQuery({
