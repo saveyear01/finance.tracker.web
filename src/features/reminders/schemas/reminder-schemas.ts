@@ -34,7 +34,6 @@ export const reminderSchema = z
     }
     const kind = values.kind
     if (kind === 'none') return
-    if (!values.wallet_id) custom(ctx, 'wallet_id', 'Choose a wallet.')
     if (!(kind === 'income' && values.auto_allocate) && !values.fund_id) {
       custom(ctx, 'fund_id', 'Choose an allocation.')
     }
@@ -45,6 +44,7 @@ export const reminderSchema = z
       }
     }
     if (kind === 'transfer') {
+      if (!values.wallet_id) custom(ctx, 'wallet_id', 'Choose a wallet.')
       if (!values.to_wallet_id) custom(ctx, 'to_wallet_id', 'Choose where it goes.')
       else if (values.to_wallet_id === values.wallet_id) {
         custom(ctx, 'to_wallet_id', 'Choose two different wallets.')

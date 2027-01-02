@@ -1,6 +1,12 @@
 import { apiClient, unwrap } from '@/lib/api-client'
 
-import type { CreateFundInput, Fund, SetFundInTotalInput, UpdateFundInput } from '../types'
+import type {
+  CreateFundInput,
+  Fund,
+  SetFundInTotalInput,
+  SetFundWalletInput,
+  UpdateFundInput,
+} from '../types'
 
 /**
  * `GET /api/funds/` — the caller's funds, Unallocated first, each with its
@@ -22,6 +28,12 @@ export function createFund(input: CreateFundInput): Promise<Fund> {
 /** `PUT /api/funds/{id}/` — rename. Refused for Unallocated. */
 export function updateFund({ id, ...input }: UpdateFundInput): Promise<Fund> {
   return unwrap(apiClient.put<Fund>(`/funds/${id}/`, input))
+}
+
+/** `PUT /api/funds/{id}/wallet/` — the one wallet it lives in. Transfers
+ * whatever it holds elsewhere there, in the same change. */
+export function setFundWallet({ id, wallet_id }: SetFundWalletInput): Promise<Fund> {
+  return unwrap(apiClient.put<Fund>(`/funds/${id}/wallet/`, { wallet_id }))
 }
 
 /** `PUT /api/funds/{id}/in-total/` — count the fund in Home's total, or

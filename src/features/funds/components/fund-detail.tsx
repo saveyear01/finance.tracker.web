@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 
 import { useFunds } from '../hooks/use-funds'
 import { useRestoreFund, useSetFundInTotal } from '../hooks/use-mutate-fund'
+import { needsWallet, strayHoldings } from '../lib/fund-wallet'
 import { fundColors } from '../lib/fund-colors'
 import { archiveBlockedReason, canArchive } from '../lib/fund-meta'
 import type { Fund } from '../types'
@@ -43,6 +44,7 @@ export function FundDetail({
   id,
   onEdit,
   onArchive,
+  onChooseWallet,
   activity,
   activityAction,
   walletIcon,
@@ -50,6 +52,8 @@ export function FundDetail({
   id: string | undefined
   onEdit: (fund: Fund) => void
   onArchive: (fund: Fund) => void
+  /** Opens `FundWalletDrawer`: choose, change, or gather into its wallet. */
+  onChooseWallet: (fund: Fund) => void
   activity: ReactNode
   activityAction?: ReactNode
   /**
@@ -90,7 +94,11 @@ export function FundDetail({
   const Icon = fund.is_unallocated ? Inbox : ChartPie
   const count = fund.holdings.length
   const meta = [
-    count === 0 ? 'Empty' : `In ${count} ${count === 1 ? 'wallet' : 'wallets'}`,
+    fund.wallet_name
+      ? `In ${fund.wallet_name}`
+      : count === 0
+        ? 'Empty'
+        : `In ${count} ${count === 1 ? 'wallet' : 'wallets'}`,
     fund.is_unallocated
       ? 'money with no purpose yet'
       : fund.allocation_percentage !== null
@@ -172,7 +180,55 @@ export function FundDetail({
     </section>
   )
 
-  const split = (
+  // Its one wallet (2027-01-02). The breakdown comes back only while money
+  // really is in more than one: before a wallet is chosen, or when editing or
+  // deleting an old entry put some back where it used to be.
+  const choose = needsWallet(fund)
+  const stray = strayHoldings(fund)
+  const wallet = !fund.is_unallocated && (
+    <section className="space-y-3 card-surface p-4 text-card-foreground">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold">Wallet</h2>
+          <p className="mt-1 flex items-center gap-2 text-sm">
+            {fund.wallet_id && walletIcon?.(fund.wallet_id)}
+            <span className={cn('truncate', !fund.wallet_id && 'text-muted-foreground')}>
+              {fund.wallet_name ?? 'Not chosen yet'}
+            </span>
+          </p>
+        </div>
+        {!archived && (
+          <Button
+            variant={choose ? 'default' : 'outline'}
+            size="sm"
+            className="shrink-0"
+            onClick={() => onChooseWallet(fund)}
+          >
+            {choose ? 'Choose wallet' : stray.length > 0 ? 'Bring together' : 'Change'}
+          </Button>
+        )}
+      </div>
+      {choose && (
+        <p className="text-xs text-muted-foreground">
+          Income and expenses can't use this allocation until you choose the wallet it lives in.
+        </p>
+      )}
+      {stray.length > 0 && (
+        <BreakdownList
+          items={fund.holdings.map((holding) => ({
+            id: holding.wallet_id,
+            label: holding.wallet_name,
+            amount: holding.balance,
+            color,
+            icon: walletIcon?.(holding.wallet_id),
+          }))}
+          empty=""
+        />
+      )}
+    </section>
+  )
+
+  const split = wallet || (
     <section className="space-y-3 card-surface p-4 text-card-foreground">
       <h2 className="flex items-baseline justify-between gap-2 text-sm font-semibold">
         Where it sits

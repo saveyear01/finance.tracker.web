@@ -89,7 +89,8 @@ export type ReminderOccurrence = {
 
 export type ReminderActionInput = {
   kind: ReminderActionKind
-  wallet_id: string
+  /** A transfer's source, or which wallet's Unallocated. */
+  wallet_id?: string | null
   fund_id?: string | null
   to_wallet_id?: string | null
   to_fund_id?: string | null

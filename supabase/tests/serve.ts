@@ -70,6 +70,40 @@ async function change(
   return { status: result.status, body: result.body }
 }
 
+/**
+ * The API's suite is older than "an allocation lives in one wallet": it makes
+ * allocations without one, and names a wallet on every entry. So an allocation
+ * made without a wallet starts as one from before the rule — none chosen — and
+ * is linked to the first wallet an entry uses it in. Everything after that is
+ * the engine's own doing; the rule itself is tested in sync.test.ts.
+ */
+async function createUnlinked(
+  who: { userId: string; sessionId: string },
+  body: Record<string, unknown>,
+): Promise<Reply> {
+  const wallet_id = randomUUID()
+  await sql`insert into public.wallets (id, household_id, name, type)
+            select ${wallet_id}, household_id, ${wallet_id}, 'bank'
+            from public.users where id = ${who.userId}`
+  const reply = await change(who, { method: 'POST', path: '/funds/', body: { ...body, wallet_id } })
+  await sql`update public.funds set wallet_id = null where wallet_id = ${wallet_id}`
+  await sql`delete from public.wallets where id = ${wallet_id}`
+  return reply
+}
+
+async function linkFirstUse(userId: string, body: Record<string, unknown>): Promise<void> {
+  const wallet = body.wallet_id
+  const funds = [body.fund_id, body.from_fund_id, body.to_fund_id].filter(Boolean).map(String)
+  if (typeof wallet !== 'string' || !(funds.length || body.auto_allocate)) return
+  await sql`
+    update public.funds f set wallet_id = w.id
+    from public.wallets w, public.users u
+    where w.id::text = ${wallet} and u.id = ${userId}
+      and f.household_id = u.household_id and w.household_id = u.household_id
+      and f.wallet_id is null and not f.is_unallocated
+      and (f.id::text = any(${funds}) or ${body.auto_allocate === true})`
+}
+
 async function route(
   method: string,
   target: URL,
@@ -125,6 +159,13 @@ async function route(
   }
 
   const query = target.search.slice(1)
+  if (method !== 'GET' && body && typeof body === 'object') {
+    const fields = body as Record<string, unknown>
+    if (method === 'POST' && path === '/funds/' && !('wallet_id' in fields)) {
+      return createUnlinked(who, fields)
+    }
+    await linkFirstUse(userId, (fields.action ?? fields) as Record<string, unknown>)
+  }
   if (method !== 'GET') return change(who, { method: method as Method, path, query, body })
 
   const pulled = await pull(who)

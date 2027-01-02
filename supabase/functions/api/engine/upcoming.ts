@@ -270,7 +270,7 @@ function dueOr422(ctx: Context, id: string, day: string): UpcomingExpenseRow {
 
 const paymentCreate = object({
   due_date: date,
-  wallet_id: uuid,
+  wallet_id: optional(uuid),
   fund_id: uuid,
   amount,
   date: optional(date),

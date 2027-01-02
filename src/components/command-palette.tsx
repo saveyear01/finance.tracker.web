@@ -1,6 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog'
 import {
-  ArrowRightLeft,
   CalendarClock,
   CornerDownLeft,
   Download,
@@ -107,7 +106,6 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
 const RECORD: { action: LedgerAction; label: string; icon: LucideIcon; from: string }[] = [
   { action: 'expense', label: 'Expense', icon: Minus, from: 'from' },
   { action: 'income', label: 'Income', icon: Plus, from: 'into' },
-  { action: 'transfer', label: 'Transfer', icon: ArrowRightLeft, from: 'from' },
   { action: 'reallocation', label: 'Move', icon: Shuffle, from: 'in' },
 ]
 
@@ -131,7 +129,7 @@ function Palette({ onDone }: { onDone: () => void }) {
     const live = wallets.filter((w) => !w.archived_at)
     const list: Command[] = []
 
-    // Actions: the four on their own, then each with a wallet picked — only
+    // Actions: the three on their own, then each with an allocation picked — only
     // offered once something is typed, or the list would be all actions.
     for (const { action, label, icon } of RECORD) {
       list.push({
@@ -144,15 +142,15 @@ function Palette({ onDone }: { onDone: () => void }) {
       })
     }
     if (query.trim()) {
-      for (const wallet of live) {
+      for (const fund of funds.filter((f) => !f.archived_at && !f.is_unallocated)) {
         for (const { action, label, icon, from } of RECORD) {
           if (action === 'reallocation') continue
           list.push({
-            id: `do-${action}-${wallet.id}`,
+            id: `do-${action}-${fund.id}`,
             section: 'Actions',
-            label: `${label} ${from} ${wallet.name}`,
+            label: `${label} ${from} ${fund.name}`,
             icon,
-            run: () => record(action, { walletId: wallet.id }),
+            run: () => record(action, { fundId: fund.id }),
           })
         }
       }
@@ -188,7 +186,7 @@ function Palette({ onDone }: { onDone: () => void }) {
       const text = `${c.label} ${c.keywords ?? ''} ${c.hint ?? ''}`.toLowerCase()
       return words.every((w) => text.includes(w))
     })
-    // With nothing typed: the four actions and the pages only.
+    // With nothing typed: the three actions and the pages only.
     const pool = words.length ? matched : matched.filter((c) => c.section === 'Actions' || c.id.startsWith('page-'))
     const actions = pool.filter((c) => c.section === 'Actions').slice(0, words.length ? SECTION_LIMIT : 4)
     const goTo = pool.filter((c) => c.section === 'Go to').slice(0, words.length ? SECTION_LIMIT : 10)

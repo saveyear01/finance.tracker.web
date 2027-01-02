@@ -11,11 +11,16 @@ export type FundHolding = {
 export type Fund = {
   id: string
   name: string
+  /** The one wallet it lives in. Null for Unallocated, which can sit in any, and
+   * for one from before the rule (2027-01-02) whose wallet isn't chosen yet. */
+  wallet_id: string | null
+  wallet_name: string | null
   /** The built-in fund for money with no purpose yet. Not editable. */
   is_unallocated: boolean
   /** Decimal string — the sum of `holdings`. Parse only to format. */
   balance: string
-  /** Which wallets hold this fund's money, largest first. */
+  /** Which wallets hold this fund's money, largest first. Normally just its own;
+   * more until a wallet is chosen, or when an old entry was edited or deleted. */
   holdings: FundHolding[]
   /** This fund's share of every income (1–100), or null if not allocated. */
   allocation_percentage: number | null
@@ -29,6 +34,13 @@ export type Fund = {
 /** Input for `POST /api/funds/`. Funds start empty. */
 export type CreateFundInput = {
   name: string
+  wallet_id: string
+}
+
+/** Input for `PUT /api/funds/{id}/wallet/`. */
+export type SetFundWalletInput = {
+  id: string
+  wallet_id: string
 }
 
 /** Input for `PUT /api/funds/{id}/`. */

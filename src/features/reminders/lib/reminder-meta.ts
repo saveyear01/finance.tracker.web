@@ -120,21 +120,22 @@ export function actionButton(action: ReminderAction): string {
   }
 }
 
-/** "Savings → Emergency · in BPI" — what it records, from where. */
+/** "From Savings · BPI" — what it records, from where. */
 export function actionText(action: ReminderAction): string {
   const wallet = action.wallet_name ?? 'a wallet'
   const fund = action.fund_name ?? 'an allocation'
+  const place = action.wallet_name ? `${fund} · ${action.wallet_name}` : fund
   switch (action.kind) {
     case 'expense':
-      return `From ${wallet} · ${fund}`
+      return `From ${place}`
     case 'income':
-      return `Into ${wallet} · ${action.auto_allocate ? 'split by Income split' : fund}`
+      return action.auto_allocate ? 'Split by Income split' : `Into ${place}`
     case 'reallocation':
-      return `${fund} → ${action.to_fund_name ?? 'an allocation'} · in ${wallet}`
+      return `${fund} → ${action.to_fund_name ?? 'an allocation'}`
     case 'transfer':
       return `${wallet} → ${action.to_wallet_name ?? 'a wallet'} · ${fund}`
     case 'debt_payment':
-      return `Pay ${action.debt_name ?? 'a debt'} from ${wallet} · ${fund}`
+      return `Pay ${action.debt_name ?? 'a debt'} from ${place}`
   }
 }
 

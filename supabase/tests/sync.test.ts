@@ -214,7 +214,7 @@ test('discarding a refused change leaves everything else alone', async () => {
   a.link.up = false
   await a.sync.change({ method: 'DELETE', path: `/wallets/${bpi.id}/` })
   assert.equal((await a.get('/wallets/')).length, 0)
-  await b.post('/funds/', { name: 'Savings' })
+  await b.post('/funds/', { name: 'Savings', wallet_id: bpi.id })
   await b.post('/transactions/income/', {
     wallet_id: bpi.id,
     fund_id: (await b.get('/funds/')).find((f) => f.name === 'Savings')!.id,
@@ -347,4 +347,251 @@ test('ids chosen to hit another household can neither read nor overwrite it', as
   const reply = await command(randomUUID(), 'DELETE', `/transactions/${entry.group_id}/`)
   assert.equal((reply.body as CommandAnswer).status, 404)
   assert.deepEqual((await sql`select name from public.wallets`).map((w) => w.name), ['BPI'])
+})
+
+// --- an allocation lives in one wallet --------------------------------------
+
+type Fund = {
+  id: string
+  name: string
+  wallet_id: string | null
+  balance: string
+  holdings: { wallet_name: string; balance: string }[]
+}
+type Leg = { group_id: string; wallet_name: string; fund_name: string; amount: string }
+type Device = ReturnType<typeof device>
+
+const makeFund = (d: Device, name: string, wallet_id: string) =>
+  d.post('/funds/', { name, wallet_id }) as unknown as Promise<Fund>
+const fundNamed = async (d: Device, name: string) =>
+  (await d.get<Fund[]>('/funds/')).find((fund) => fund.name === name)!
+/** "BDO 100.00, Cash -5.00" */
+const places = async (d: Device, name: string) =>
+  (await fundNamed(d, name)).holdings.map((h) => `${h.wallet_name} ${h.balance}`).join(', ')
+const change = async (d: Device, method: 'PUT' | 'DELETE', path: string, body?: unknown) => {
+  const { status, body: answered } = await d.sync.change({ method, path, body })
+  const code = (answered as { error?: { code: string } } | null)?.error?.code
+  return { status, code, body: answered }
+}
+const legs = (answered: unknown) =>
+  (answered as Leg[]).map((l) => `${l.wallet_name}/${l.fund_name} ${l.amount}`)
+/** As before the rule: an entry in a wallet that isn't the allocation's. */
+async function spread(d: Device, fund: Fund, wallet_id: string, type: string, amount: string) {
+  const group = randomUUID()
+  await sql`insert into public.transactions (id, wallet_id, fund_id, type, amount, date, group_id)
+            values (${randomUUID()}, ${wallet_id}, ${fund.id}, ${type}, ${amount}, '2026-12-01', ${group})`
+  await sql`insert into public.wallet_fund_balances (wallet_id, fund_id, balance)
+            values (${wallet_id}, ${fund.id}, ${amount})
+            on conflict (wallet_id, fund_id)
+            do update set balance = wallet_fund_balances.balance + excluded.balance`
+  await sql`update public.households set version = version + 1`
+  await d.sync.sync()
+  return group
+}
+
+test('income, expense and a split only need the allocation', async () => {
+  const a = device()
+  const bdo = await a.wallet('BDO', '0')
+  const maya = await a.wallet('Maya', '0')
+  const needs = await makeFund(a, 'Needs', bdo.id)
+  const emergency = await makeFund(a, 'Emergency', maya.id)
+  await change(a, 'PUT', '/allocation-rules/', {
+    rules: [
+      { fund_id: needs.id, percentage: 70 },
+      { fund_id: emergency.id, percentage: 30 },
+    ],
+  })
+  a.link.up = false // the browser's copy of the rules, then the server's
+  const split = await a.post('/transactions/income/', { auto_allocate: true, amount: '100.01' })
+  assert.deepEqual(legs(split).sort(), ['BDO/Needs 70.01', 'Maya/Emergency 30.00'])
+  assert.deepEqual(
+    legs(await a.post('/transactions/expense/', { fund_id: emergency.id, amount: '5' })),
+    ['Maya/Emergency -5.00'],
+  )
+  // A wallet sent along doesn't change where it lives.
+  assert.deepEqual(
+    legs(
+      await a.post('/transactions/income/', { fund_id: needs.id, wallet_id: maya.id, amount: '1' }),
+    ),
+    ['BDO/Needs 1.00'],
+  )
+  a.link.up = true
+  await a.sync.sync()
+  assert.equal(a.sync.pending.length, 0)
+  const walletsNow = (await a.get('/wallets/')).map((w) => `${w.name} ${w.balance}`)
+  assert.deepEqual(walletsNow, ['BDO 71.01', 'Maya 25.00'])
+
+  // Editing the split keeps each share where it went, even after a change of wallet.
+  await change(a, 'PUT', `/funds/${emergency.id}/wallet/`, { wallet_id: bdo.id })
+  const group = (split as unknown as Leg[])[0].group_id
+  const edited = await change(a, 'PUT', `/transactions/income/${group}/`, {
+    auto_allocate: true, amount: '200.02',
+  })
+  assert.deepEqual(legs(edited.body).sort(), ['BDO/Needs 140.02', 'Maya/Emergency 60.00'])
+  await settled(a.sync)
+})
+
+test('bills, debts and reminders are paid from the allocation alone', async () => {
+  const a = device()
+  const bdo = await a.wallet('BDO', '0')
+  const needs = await makeFund(a, 'Needs', bdo.id)
+  const bill = await a.post('/upcoming-expenses/', {
+    name: 'Internet', amount: '100', due_date: '2026-12-20', recurrence: 'none',
+  })
+  await a.post(`/upcoming-expenses/${bill.id}/payments/`, {
+    due_date: '2026-12-20', fund_id: needs.id, amount: '100',
+  })
+  const debt = await a.post('/debts/', {
+    name: 'Car', lender: 'BDO', principal: '500', opened_on: '2026-12-01', rate_kind: 'fixed',
+  })
+  await a.post(`/debts/${debt.id}/payments/`, { fund_id: needs.id, amount: '50' })
+  const reminder = (await a.post('/reminders/', {
+    title: 'Card', due_date: '2026-12-31', action: { kind: 'expense', fund_id: needs.id },
+  })) as unknown as { id: string; action: { wallet_name: string; complete: boolean } }
+  assert.equal(reminder.action.wallet_name, 'BDO')
+  assert.equal(reminder.action.complete, true)
+  await a.post(`/reminders/${reminder.id}/done/`, {
+    due_date: '2026-12-31', action: { kind: 'expense', fund_id: needs.id, amount: '7' },
+  })
+  assert.equal(await places(a, 'Needs'), 'BDO -157.00')
+  await settled(a.sync)
+})
+
+test('choosing a wallet gathers everything there, borrowed money too', async () => {
+  const a = device()
+  const bdo = await a.wallet('BDO', '0')
+  const landbank = await a.wallet('Landbank', '0')
+  const cash = await a.wallet('Cash', '0')
+  const debt = await makeFund(a, 'Debt', bdo.id)
+  await a.post('/transactions/income/', { fund_id: debt.id, amount: '100' })
+  await spread(a, debt, landbank.id, 'expense', '-130')
+  await spread(a, debt, cash.id, 'income', '20')
+  await sql`update public.funds set wallet_id = null where id = ${debt.id}`
+  await sql`update public.households set version = version + 1`
+  await a.sync.sync()
+
+  const refused = await a.post(
+    '/transactions/expense/', { fund_id: debt.id, amount: '1' }, 422,
+  )
+  assert.equal(
+    (refused as unknown as { error: { code: string } }).error.code, 'fund_without_wallet',
+  )
+
+  assert.equal((await change(a, 'PUT', `/funds/${debt.id}/wallet/`, { wallet_id: bdo.id })).status, 200)
+  assert.equal(await places(a, 'Debt'), 'BDO -10.00')
+  assert.equal((await fundNamed(a, 'Debt')).wallet_id, bdo.id)
+  const moved = await a.get<{ items: Leg[] }>('/transactions/', 'type=transfer')
+  assert.equal(new Set(moved.items.map((l) => l.group_id)).size, 2, 'one transfer per wallet')
+  // Again changes nothing.
+  await change(a, 'PUT', `/funds/${debt.id}/wallet/`, { wallet_id: bdo.id })
+  const again = await a.get<{ items: Leg[] }>('/transactions/', 'type=transfer')
+  assert.equal(again.items.length, 4)
+  await settled(a.sync)
+})
+
+test('an old entry keeps its wallet when edited; what a delete leaves can be gathered', async () => {
+  const a = device()
+  const bdo = await a.wallet('BDO', '0')
+  const cash = await a.wallet('Cash', '0')
+  const needs = await makeFund(a, 'Needs', bdo.id)
+  const wants = await makeFund(a, 'Wants', bdo.id)
+  const old = await spread(a, needs, cash.id, 'expense', '-30')
+  await change(a, 'PUT', `/funds/${needs.id}/wallet/`, { wallet_id: bdo.id })
+  const path = `/transactions/expense/${old}/`
+  const same = await change(a, 'PUT', path, { fund_id: needs.id, amount: '30', note: 'Taxi' })
+  assert.deepEqual(legs(same.body), ['Cash/Needs -30.00'])
+  assert.equal(await places(a, 'Needs'), 'BDO -30.00')
+  // Another allocation means another wallet: its own.
+  const other = await change(a, 'PUT', path, { fund_id: wants.id, amount: '30' })
+  assert.deepEqual(legs(other.body), ['BDO/Wants -30.00'])
+  assert.equal(await places(a, 'Needs'), 'Cash 30.00, BDO -30.00')
+  await change(a, 'PUT', `/funds/${needs.id}/wallet/`, { wallet_id: bdo.id })
+  assert.equal(await places(a, 'Needs'), '')
+  await settled(a.sync)
+})
+
+test('a move goes between wallets; only Unallocated is transferred', async () => {
+  const a = device()
+  const bdo = await a.wallet('BDO', '100')
+  const maya = await a.wallet('Maya', '0')
+  const needs = await makeFund(a, 'Needs', bdo.id)
+  const saved = await makeFund(a, 'Saved', maya.id)
+  const loose = await a.fund()
+  const move = (body: object, status = 201) => a.post('/transactions/reallocation/', body, status)
+  const code = (answered: unknown) => (answered as { error: { code: string } }).error.code
+
+  assert.equal(
+    code(await move({ from_fund_id: loose, to_fund_id: needs.id, amount: '1' }, 422)),
+    'wallet_required',
+  )
+  await move({ wallet_id: bdo.id, from_fund_id: loose, to_fund_id: needs.id, amount: '80' })
+  const across = await move({ from_fund_id: needs.id, to_fund_id: saved.id, amount: '50' })
+  assert.deepEqual(legs(across), ['BDO/Needs -50.00', 'Maya/Saved 50.00'])
+  assert.equal(
+    code(await move({ from_fund_id: needs.id, to_fund_id: saved.id, amount: '31' }, 409)),
+    'insufficient_funds',
+  )
+  // Back to Unallocated stays in the wallet it was in.
+  const back = await move({ from_fund_id: saved.id, to_fund_id: loose, amount: '10' })
+  assert.deepEqual(legs(back), ['Maya/Saved -10.00', 'Maya/Unallocated 10.00'])
+  const group = (across as unknown as Leg[])[0].group_id
+  const edited = await change(a, 'PUT', `/transactions/reallocation/${group}/`, {
+    from_fund_id: needs.id, to_fund_id: saved.id, amount: '60',
+  })
+  assert.deepEqual(legs(edited.body), ['BDO/Needs -60.00', 'Maya/Saved 60.00'])
+
+  const send = (fund_id: string, status: number) =>
+    a.post('/transactions/transfer/', {
+      from_wallet_id: bdo.id, to_wallet_id: maya.id, fund_id, amount: '5',
+    }, status)
+  assert.equal(code(await send(needs.id, 409)), 'fund_has_one_wallet')
+  await send(loose, 201)
+  await settled(a.sync)
+})
+
+test('a wallet an allocation lives in cannot be archived; Unallocated has none', async () => {
+  const a = device()
+  const bdo = await a.wallet('BDO', '0')
+  const cash = await a.wallet('Cash', '0')
+  const needs = await makeFund(a, 'Needs', bdo.id)
+  assert.equal((await change(a, 'DELETE', `/wallets/${bdo.id}/`)).code, 'wallet_has_funds')
+  await change(a, 'DELETE', `/funds/${needs.id}/`)
+  assert.equal((await change(a, 'DELETE', `/wallets/${bdo.id}/`)).status, 204)
+  // Back without a wallet: its old one is gone.
+  const restored = await a.post(`/funds/${needs.id}/restore/`, undefined, 200)
+  assert.equal(restored.wallet_id, null)
+  assert.equal(
+    (await change(a, 'PUT', `/funds/${needs.id}/wallet/`, { wallet_id: bdo.id })).code,
+    'wallet_archived',
+  )
+  await a.post('/transactions/income/', { fund_id: needs.id, amount: '1' }, 422)
+  await change(a, 'PUT', `/funds/${needs.id}/wallet/`, { wallet_id: cash.id })
+  await a.post('/transactions/income/', { fund_id: needs.id, amount: '1' })
+  await a.wallet('GCash', '5')
+  assert.equal(
+    (await change(a, 'PUT', `/funds/${await a.fund()}/wallet/`, { wallet_id: cash.id })).code,
+    'fund_is_system',
+  )
+  await settled(a.sync)
+})
+
+test('the migration links only allocations whose money is in one wallet', async () => {
+  const a = device()
+  const bdo = await a.wallet('BDO', '50')
+  const cash = await a.wallet('Cash', '0')
+  for (const name of ['One', 'Two', 'Empty']) await makeFund(a, name, cash.id)
+  const [one, two] = [await fundNamed(a, 'One'), await fundNamed(a, 'Two')]
+  await spread(a, one, bdo.id, 'income', '10')
+  await spread(a, two, bdo.id, 'income', '10')
+  await spread(a, two, cash.id, 'expense', '-10') // nets to zero, still in both
+  await sql`alter table public.funds drop column wallet_id`
+  await sql.file(
+    new URL('../migrations/20270102090000_fund_wallet.sql', import.meta.url).pathname,
+  )
+  await a.sync.sync()
+  const linked = (await a.get<Fund[]>('/funds/')).map((f) => [f.name, f.wallet_id])
+  assert.deepEqual(linked, [
+    ['Unallocated', null], ['One', bdo.id], ['Two', null], ['Empty', null],
+  ])
+  await settled(a.sync)
 })

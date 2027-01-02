@@ -1,6 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { archiveFund, createFund, restoreFund, setFundInTotal, updateFund } from '../api/funds-api'
+import {
+  archiveFund,
+  createFund,
+  restoreFund,
+  setFundInTotal,
+  setFundWallet,
+  updateFund,
+} from '../api/funds-api'
 import { fundKeys } from '../api/funds-keys'
 
 /**
@@ -35,6 +42,19 @@ export function useRestoreFund() {
   const invalidate = useFundInvalidation()
 
   return useMutation({ mutationFn: restoreFund, onSuccess: invalidate })
+}
+
+/**
+ * The one fund write that moves money: wallets and the activity change too.
+ * Both depend on funds, so their keys can't be named here — refresh everything.
+ */
+export function useSetFundWallet() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: setFundWallet,
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
 }
 
 /** Home reads the funds list for its total, so invalidating funds is enough. */

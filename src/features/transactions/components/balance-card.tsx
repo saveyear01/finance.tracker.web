@@ -27,7 +27,7 @@ const money = (cents: number) => `${cents < 0 ? '−' : ''}${formatMoney(Math.ab
 /**
  * Home's balance card, minimal since 2026-11-13 (mockup
  * `design/home-minimal.html` — the user found Home overwhelming): the total,
- * the four quick actions and, beside them, "Pockets" — the app icon in 3D,
+ * the three quick actions and, beside them, "Pockets" — the app icon in 3D,
  * one card per allocation peeking out of the wallet as far as its balance
  * says, sinking red below zero, with coins that split like an income just
  * recorded (mockups `design/home-threejs*.html`).

@@ -1,5 +1,7 @@
 import { Banknote, Landmark, Smartphone, type LucideIcon } from 'lucide-react'
 
+import type { Fund } from '@/features/funds'
+
 import type { Wallet, WalletType } from '../types'
 
 /**
@@ -13,11 +15,15 @@ export const WALLET_TYPE_META: Record<WalletType, { label: string; icon: LucideI
 }
 
 /**
- * Only an empty wallet can be archived — the API refuses anything else with
- * `wallet_has_balance`. Mirrored here so the UI never offers an action that
- * always fails. Compared as a number, so "0.00" and "-0.00" both count as
- * empty; the API remains the authority.
+ * Why a wallet can't be archived, or null if it can: it holds something
+ * (`wallet_has_balance`) or an allocation lives in it (`wallet_has_funds`).
+ * Mirrored here so the UI never offers an action that always fails; the API
+ * remains the authority. `funds` are the active ones.
  */
-export function canArchive(wallet: Wallet): boolean {
-  return Number(wallet.balance) === 0
+export function archiveBlockedReason(wallet: Wallet, funds: Fund[]): string | null {
+  const holds = funds.some((fund) => fund.holdings.some((held) => held.wallet_id === wallet.id))
+  if (holds || Number(wallet.balance) !== 0) return 'only an empty wallet'
+  const living = funds.filter((fund) => fund.wallet_id === wallet.id)
+  if (living.length === 0) return null
+  return `${living.map((fund) => fund.name).join(', ')} ${living.length === 1 ? 'uses' : 'use'} it`
 }

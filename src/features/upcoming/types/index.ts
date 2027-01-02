@@ -62,7 +62,8 @@ export type UpcomingExpenseInput = {
 /** Body of `POST /upcoming-expenses/{id}/payments/`. */
 export type PaymentInput = {
   due_date: string
-  wallet_id: string
+  /** Only for Unallocated money. */
+  wallet_id?: string
   fund_id: string
   amount: string
   date: string

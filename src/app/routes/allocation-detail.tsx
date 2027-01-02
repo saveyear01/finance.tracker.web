@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 
 import { SplitView } from '@/components/layouts/split-view'
-import { ArchiveFundDrawer, FundDetail, FundDrawer, type Fund } from '@/features/funds'
-import { WalletAvatar } from '@/features/wallets'
+import { ArchiveFundDrawer, FundDetail, FundDrawer, FundWalletDrawer, type Fund } from '@/features/funds'
+import { useWalletOptions, WalletAvatar } from '@/features/wallets'
 import { Button } from '@/components/ui/button'
 import { TransactionFeed, useRangeSelection } from '@/features/transactions'
 
@@ -27,6 +27,8 @@ export function AllocationDetailRoute() {
   // Each doubles as its drawer's open state.
   const [editing, setEditing] = useState<Fund | null>(null)
   const range = useRangeSelection(fundId)
+  const [choosing, setChoosing] = useState<Fund | null>(null)
+  const walletOptions = useWalletOptions()
   const [archiving, setArchiving] = useState<Fund | null>(null)
 
   return (
@@ -38,6 +40,7 @@ export function AllocationDetailRoute() {
             id={fundId}
             onEdit={setEditing}
             onArchive={setArchiving}
+            onChooseWallet={setChoosing}
             walletIcon={(walletId) => <WalletAvatar walletId={walletId} size="xs" />}
             activityAction={
               <Button variant="ghost" size="sm" className="-mr-2 text-primary" onClick={range.toggle}>
@@ -58,7 +61,15 @@ export function AllocationDetailRoute() {
         }
       />
 
+      <FundWalletDrawer
+        fund={choosing}
+        walletOptions={walletOptions}
+        onOpenChange={(open) => {
+          if (!open) setChoosing(null)
+        }}
+      />
       <FundDrawer
+        walletOptions={walletOptions}
         open={editing !== null}
         fund={editing}
         onOpenChange={(open) => {

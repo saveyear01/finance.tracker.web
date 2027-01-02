@@ -86,6 +86,7 @@ route('POST', '/funds/', (ctx, { body }) => funds.createFund(ctx, body), CREATED
 route('GET', '/funds/:id/', (ctx, { ids: [id] }) => funds.getFund(ctx, id))
 route('PUT', '/funds/:id/', (ctx, { ids: [id], body }) => funds.updateFund(ctx, id, body))
 route('PUT', '/funds/:id/in-total/', (ctx, { ids: [id], body }) => funds.setInTotal(ctx, id, body))
+route('PUT', '/funds/:id/wallet/', (ctx, { ids: [id], body }) => funds.setWallet(ctx, id, body))
 route('DELETE', '/funds/:id/', (ctx, { ids: [id] }) => funds.archiveFund(ctx, id), EMPTY)
 route('POST', '/funds/:id/restore/', (ctx, { ids: [id] }) => funds.restoreFund(ctx, id))
 

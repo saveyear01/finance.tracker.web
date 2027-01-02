@@ -9,7 +9,10 @@ import type { EditableAction } from '../types'
  */
 export const actionFormSchema = z.object({
   action: z.enum(['income', 'expense', 'reallocation', 'transfer', 'adjustment']),
+  /** Which wallet's Unallocated, or a transfer's source; else left empty. */
   wallet_id: z.string(),
+  /** Filled in by the drawer: whether `wallet_id` has to be chosen. */
+  needs_wallet: z.boolean(),
   to_wallet_id: z.string(),
   fund_id: z.string(),
   to_fund_id: z.string(),
@@ -35,15 +38,15 @@ export const actionSchema = actionFormSchema.superRefine((values, ctx) => {
   }
   const action: EditableAction = values.action
 
-  need('wallet_id', action === 'transfer' ? 'Choose where it comes from.' : 'Choose a wallet.')
-  if (action === 'income' && !values.auto_allocate) need('fund_id', 'Choose a fund.')
-  if (action === 'expense' || action === 'adjustment') need('fund_id', 'Choose a fund.')
+  if (values.needs_wallet) need('wallet_id', action === 'transfer' ? 'Choose where it comes from.' : 'Choose a wallet.')
+  if (action === 'income' && !values.auto_allocate) need('fund_id', 'Choose an allocation.')
+  if (action === 'expense' || action === 'adjustment') need('fund_id', 'Choose an allocation.')
   if (action === 'reallocation') {
     need('fund_id', 'Choose where it comes from.')
     need('to_fund_id', 'Choose where it goes.')
   }
   if (action === 'transfer') {
-    need('fund_id', 'Choose which fund is moving.')
+    need('fund_id', 'Choose which allocation is moving.')
     need('to_wallet_id', 'Choose where it goes.')
   }
 

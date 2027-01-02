@@ -79,15 +79,19 @@ export type PillItem = {
 
 /**
  * The phone's pill: five destinations. Plan is Upcoming and Debts as two
- * tabs of one page. Wallets also stands for Allocations (2026-11-13, when
- * Funds split in two): a phone reaches Allocations from the Wallets page's
- * link, Home's 3D wallet and the command palette, and the pill stays at
- * five. Profile is the header's avatar, never a tab; Investments joins once
+ * tabs of one page. Allocations also stands for Wallets (2027-01-02, the
+ * user's call — it was the other way round): a phone reaches Wallets from the
+ * Allocations page's button, and the pill stays at five. Profile is the header's avatar, never a tab; Investments joins once
  * it exists.
  */
 export const PILL_ITEMS: PillItem[] = [
   { label: 'Home', to: '/', icon: House, end: true, matches: ['/'] },
-  { label: 'Wallets', to: '/wallets', icon: Wallet, matches: ['/wallets', '/allocations'] },
+  {
+    label: 'Allocations',
+    to: '/allocations',
+    icon: ChartPie,
+    matches: ['/allocations', '/wallets'],
+  },
   { label: 'Activity', to: '/transactions', icon: ArrowUpDown, matches: ['/transactions'] },
   { label: 'Analytics', to: '/analytics', icon: ChartColumn, matches: ['/analytics'] },
   {

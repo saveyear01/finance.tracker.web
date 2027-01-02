@@ -81,9 +81,14 @@ function moveBalance(ctx: Context, pair: string, delta: bigint, mayOverdraw: boo
 export function postEntry(
   ctx: Context,
   leg: Leg,
-  { groupId, on, note }: { groupId: string; on: string | null; note: string | null },
+  {
+    groupId,
+    on,
+    note,
+    mayOverdraw = leg.type === 'expense',
+  }: { groupId: string; on: string | null; note: string | null; mayOverdraw?: boolean },
 ): TransactionRow {
-  moveBalance(ctx, pairOf(leg.walletId, leg.fundId), leg.cents, leg.type === 'expense')
+  moveBalance(ctx, pairOf(leg.walletId, leg.fundId), leg.cents, mayOverdraw)
   return ctx.db.insert('transactions', {
     id: ctx.newId(),
     wallet_id: leg.walletId,
@@ -176,6 +181,54 @@ export function activeFund(ctx: Context, id: string): FundRow {
   const fund = ownFund(ctx, id)
   requireActive(fund, 'fund_archived')
   return fund
+}
+
+/**
+ * The wallet an entry for `fund` goes in. An allocation lives in one wallet, so
+ * it answers by itself and a wallet sent along is ignored; only Unallocated,
+ * which can sit anywhere, needs one.
+ *
+ * When editing, `before` is the action as it stands: an allocation it already
+ * uses keeps the wallet that entry was made in. The money really moved there,
+ * even if the allocation has changed wallet since.
+ */
+function walletFor(
+  ctx: Context,
+  fund: FundRow,
+  given: string | null,
+  before: TransactionRow[] = [],
+): WalletRow {
+  const kept = before.find((row) => row.fund_id === fund.id)?.wallet_id
+  const id = fund.is_unallocated ? (given ?? kept) : (kept ?? fund.wallet_id)
+  if (id) return before.length ? ownWallet(ctx, id) : activeWallet(ctx, id)
+  if (fund.is_unallocated) {
+    throw unprocessable(`Choose which wallet's ${fund.name} money.`, 'wallet_required')
+  }
+  throw unprocessable(`Choose a wallet for ${fund.name} first.`, 'fund_without_wallet')
+}
+
+/**
+ * Bring all of an allocation's money into `target`: one transfer per wallet
+ * holding any. A wallet where it is below zero is paid back from `target`, so
+ * the allocation's total never changes — which is also why this may overdraw.
+ */
+export function gather(ctx: Context, fund: FundRow, target: WalletRow): void {
+  const elsewhere = ctx.db
+    .all('wallet_fund_balances')
+    .filter((row) => row.fund_id === fund.id && row.wallet_id !== target.id)
+    .map((row) => ({ walletId: row.wallet_id, held: cents(row.balance) }))
+    .filter(({ held }) => held !== 0n)
+    .sort((a, b) => compare(b.held, a.held) || compare(a.walletId, b.walletId))
+  for (const { walletId, held } of elsewhere) {
+    activeWallet(ctx, walletId)
+    const legs =
+      held > 0n
+        ? transferLegs(walletId, target.id, fund.id, held)
+        : transferLegs(target.id, walletId, fund.id, -held)
+    const groupId = ctx.newId()
+    const note = `${fund.name} now in ${target.name}`
+    for (const leg of legs) postEntry(ctx, leg, { groupId, on: null, note, mayOverdraw: true })
+  }
 }
 
 /** Money that isn't there can't be MOVED; only spending it may overdraw. */
@@ -628,16 +681,17 @@ export function getAction(ctx: Context, groupId: string) {
 
 const entry = { amount, date: optional(date), note }
 
+// `wallet_id` says which wallet's Unallocated; any other allocation has its own.
 export const incomeFields = {
   ...entry,
-  wallet_id: uuid,
+  wallet_id: optional(uuid),
   fund_id: optional(uuid),
   auto_allocate: withDefault(bool, false),
 }
-export const expenseFields = { ...entry, wallet_id: uuid, fund_id: uuid }
+export const expenseFields = { ...entry, wallet_id: optional(uuid), fund_id: uuid }
 export const reallocationFields = {
   ...entry,
-  wallet_id: uuid,
+  wallet_id: optional(uuid),
   from_fund_id: uuid,
   to_fund_id: uuid,
 }
@@ -676,42 +730,65 @@ function record(ctx: Context, data: { date: string | null; note: string | null }
 }
 
 /** A share that rounds to nothing gets no leg: a zero entry changes nothing. */
-const splitLegs = (walletId: string, shares: { fundId: string; cents: bigint }[]): Leg[] =>
+const splitLegs = (
+  ctx: Context,
+  shares: { fundId: string; cents: bigint }[],
+  before: TransactionRow[] = [],
+): Leg[] =>
   shares
     .filter((share) => share.cents > 0n)
-    .map((share) => ({ type: 'income_auto_split', walletId, ...share }))
+    .map((share) => ({
+      type: 'income_auto_split',
+      walletId: walletFor(ctx, ownFund(ctx, share.fundId), null, before).id,
+      ...share,
+    }))
 
+/** Each share of a split goes straight into its own allocation's wallet. */
 export function recordIncome(ctx: Context, data: IncomeInput) {
-  const wallet = activeWallet(ctx, data.wallet_id)
   if (data.fund_id) {
     const fund = activeFund(ctx, data.fund_id)
+    const wallet = walletFor(ctx, fund, data.wallet_id)
     return record(ctx, data, [
       { type: 'income', walletId: wallet.id, fundId: fund.id, cents: cents(data.amount) },
     ])
   }
-  return record(ctx, data, splitLegs(wallet.id, splitByRules(ctx, cents(data.amount))))
+  return record(ctx, data, splitLegs(ctx, splitByRules(ctx, cents(data.amount))))
 }
 
 /** Never refused for lack of money: it borrows against the allocation instead. */
 export function recordExpense(ctx: Context, data: ExpenseInput) {
-  const wallet = activeWallet(ctx, data.wallet_id)
   const fund = activeFund(ctx, data.fund_id)
+  const wallet = walletFor(ctx, fund, data.wallet_id)
   return record(ctx, data, [
     { type: 'expense', walletId: wallet.id, fundId: fund.id, cents: -cents(data.amount) },
   ])
 }
 
-const moveLegs = (walletId: string, from: string, to: string, value: bigint): Leg[] => [
-  { type: 'reallocation', walletId, fundId: from, cents: -value },
-  { type: 'reallocation', walletId, fundId: to, cents: value },
+type Place = { wallet: WalletRow; fund: FundRow }
+const moveLegs = (from: Place, to: Place, value: bigint): Leg[] => [
+  { type: 'reallocation', walletId: from.wallet.id, fundId: from.fund.id, cents: -value },
+  { type: 'reallocation', walletId: to.wallet.id, fundId: to.fund.id, cents: value },
 ]
 
+/**
+ * Both ends of a move, each in its allocation's own wallet. Money given back to
+ * Unallocated stays in the wallet it was in, unless another is named.
+ */
+function moveEnds(ctx: Context, data: ReallocationInput, source: FundRow, target: FundRow, before: TransactionRow[] = []) {
+  const from = { fund: source, wallet: walletFor(ctx, source, data.wallet_id, before) }
+  const to = {
+    fund: target,
+    wallet: walletFor(ctx, target, data.wallet_id ?? from.wallet.id, before),
+  }
+  return { from, to }
+}
+
 export function reallocate(ctx: Context, data: ReallocationInput) {
-  const wallet = activeWallet(ctx, data.wallet_id)
   const source = activeFund(ctx, data.from_fund_id)
   const target = activeFund(ctx, data.to_fund_id)
-  ensureAvailable(ctx, wallet, source, cents(data.amount))
-  return record(ctx, data, moveLegs(wallet.id, source.id, target.id, cents(data.amount)))
+  const { from, to } = moveEnds(ctx, data, source, target)
+  ensureAvailable(ctx, from.wallet, source, cents(data.amount))
+  return record(ctx, data, moveLegs(from, to, cents(data.amount)))
 }
 
 const transferLegs = (from: string, to: string, fundId: string, value: bigint): Leg[] => [
@@ -719,10 +796,17 @@ const transferLegs = (from: string, to: string, fundId: string, value: bigint): 
   { type: 'transfer', walletId: to, fundId, cents: value },
 ]
 
+/** Only Unallocated moves between wallets; an allocation changes wallet as a whole. */
 export function transfer(ctx: Context, data: TransferInput) {
   const source = activeWallet(ctx, data.from_wallet_id)
   const target = activeWallet(ctx, data.to_wallet_id)
   const fund = activeFund(ctx, data.fund_id)
+  if (!fund.is_unallocated) {
+    throw conflict(
+      `${fund.name} stays in one wallet. Change its wallet on its own page instead.`,
+      'fund_has_one_wallet',
+    )
+  }
   ensureAvailable(ctx, source, fund, cents(data.amount))
   return record(ctx, data, transferLegs(source.id, target.id, fund.id, cents(data.amount)))
 }
@@ -769,19 +853,19 @@ export function deleteAction(ctx: Context, groupId: string): void {
 export function editIncome(ctx: Context, groupId: string, body: unknown) {
   const data = parse(incomeCreate, body, 'body')
   const legs = editable(ctx, groupId, ['income', 'income_auto_split'], 'an income')
-  const wallet = ownWallet(ctx, data.wallet_id)
   const value = cents(data.amount)
 
   let after: Leg[]
   if (data.fund_id) {
     const fund = ownFund(ctx, data.fund_id)
+    const wallet = walletFor(ctx, fund, data.wallet_id, legs)
     after = [{ type: 'income', walletId: wallet.id, fundId: fund.id, cents: value }]
   } else if (legs[0].type === 'income_auto_split') {
     // Its OWN old proportions, whatever the income split says today.
     const weights = legs.map(legOf).map((leg) => ({ fundId: leg.fundId, weight: leg.cents }))
-    after = splitLegs(wallet.id, splitByWeight(value, weights))
+    after = splitLegs(ctx, splitByWeight(value, weights), legs)
   } else {
-    after = splitLegs(wallet.id, splitByRules(ctx, value))
+    after = splitLegs(ctx, splitByRules(ctx, value), legs)
   }
   return readMany(ctx, amend(ctx, legs, after, { on: data.date, note: data.note || null }))
 }
@@ -789,8 +873,8 @@ export function editIncome(ctx: Context, groupId: string, body: unknown) {
 export function editExpense(ctx: Context, groupId: string, body: unknown) {
   const data = parse(expenseCreate, body, 'body')
   const legs = editable(ctx, groupId, ['expense'], 'an expense')
-  const wallet = ownWallet(ctx, data.wallet_id)
   const fund = ownFund(ctx, data.fund_id)
+  const wallet = walletFor(ctx, fund, data.wallet_id, legs)
   const after: Leg[] = [
     { type: 'expense', walletId: wallet.id, fundId: fund.id, cents: -cents(data.amount) },
   ]
@@ -803,10 +887,10 @@ export function editExpense(ctx: Context, groupId: string, body: unknown) {
 export function editReallocation(ctx: Context, groupId: string, body: unknown) {
   const data = parse(reallocationCreate, body, 'body')
   const legs = editable(ctx, groupId, ['reallocation'], 'a move between funds')
-  const wallet = ownWallet(ctx, data.wallet_id)
   const source = ownFund(ctx, data.from_fund_id)
   const target = ownFund(ctx, data.to_fund_id)
-  const after = moveLegs(wallet.id, source.id, target.id, cents(data.amount))
+  const { from, to } = moveEnds(ctx, data, source, target, legs)
+  const after = moveLegs(from, to, cents(data.amount))
   return readMany(ctx, amend(ctx, legs, after, { on: data.date, note: data.note || null }))
 }
 
@@ -824,8 +908,8 @@ export function editTransfer(ctx: Context, groupId: string, body: unknown) {
 export function editAdjustment(ctx: Context, groupId: string, body: unknown) {
   const data = parse(expenseCreate, body, 'body')
   const legs = editable(ctx, groupId, ['manual_adjustment'], 'an adjustment')
-  const wallet = ownWallet(ctx, data.wallet_id)
   const fund = ownFund(ctx, data.fund_id)
+  const wallet = walletFor(ctx, fund, data.wallet_id, legs)
   const sign = cents(legs[0].amount) > 0n ? 1n : -1n
   const after: Leg[] = [
     {

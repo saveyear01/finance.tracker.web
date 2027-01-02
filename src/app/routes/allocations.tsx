@@ -7,6 +7,7 @@ import { SplitView } from '@/components/layouts/split-view'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { allocationGroups, FundDrawer, useFunds } from '@/features/funds'
+import { useWalletOptions } from '@/features/wallets'
 import { useIsCompact } from '@/hooks/use-compact'
 
 import { AllocationsList } from './allocations-list'
@@ -24,6 +25,7 @@ import { AllocationsList } from './allocations-list'
 export function AllocationsRoute() {
   const compact = useIsCompact()
   const { funds, isLoading, isError } = useFunds({ includeArchived: true })
+  const walletOptions = useWalletOptions()
   const [adding, setAdding] = useState(false)
 
   if (compact || isError) {
@@ -60,7 +62,7 @@ export function AllocationsRoute() {
           </Button>
         }
       />
-      <FundDrawer open={adding} fund={null} onOpenChange={setAdding} />
+      <FundDrawer walletOptions={walletOptions} open={adding} fund={null} onOpenChange={setAdding} />
     </div>
   )
 }

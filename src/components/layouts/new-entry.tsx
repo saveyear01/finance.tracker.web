@@ -17,12 +17,12 @@ import { useWallets } from '@/features/wallets'
 import { formatMoney } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
-const ACTIONS: LedgerAction[] = ['income', 'expense', 'reallocation', 'transfer']
+const ACTIONS: LedgerAction[] = ['income', 'expense', 'reallocation']
 
 type Preset = { walletId?: string; fundId?: string } | null
 
 type NewEntry = {
-  /** Opens the sheet: the four actions, then what's due. */
+  /** Opens the sheet: the three actions, then what's due. */
   openSheet: () => void
   /** Skips the sheet: straight to one action's form (the command palette). */
   record: (action: LedgerAction, preset?: Preset) => void
@@ -155,7 +155,7 @@ function NewEntrySheet({
         </DrawerHeader>
 
         <div className="space-y-5 overflow-y-auto px-4 pb-6">
-          <ul className={cn('grid grid-cols-4 gap-2', noWallet && 'opacity-45')}>
+          <ul className={cn('grid grid-cols-3 gap-2', noWallet && 'opacity-45')}>
             {ACTIONS.map((kind) => {
               const { label, icon: Icon } = ACTION_META[kind]
               return (

@@ -24,6 +24,7 @@ export function FormPicker<T extends FieldValues>({
   error,
   onPicked,
   clearable = false,
+  emptyText,
 }: {
   control: Control<T>
   name: FieldPath<T>
@@ -31,9 +32,11 @@ export function FormPicker<T extends FieldValues>({
   placeholder: string
   options: PickerOption[]
   error?: { message?: string }
-  onPicked?: () => void
+  onPicked?: (value: string) => void
   /** Offer a first option that sets the field back to none. */
   clearable?: boolean
+  /** What an empty list says. */
+  emptyText?: string
 }) {
   const id = useId()
 
@@ -52,13 +55,14 @@ export function FormPicker<T extends FieldValues>({
             value={field.value ?? ''}
             onChange={(value) => {
               field.onChange(value)
-              onPicked?.()
+              onPicked?.(value)
             }}
             options={options}
             label={label}
             placeholder={placeholder}
             invalid={Boolean(error)}
             clearable={clearable}
+            emptyText={emptyText}
           />
         )}
       />

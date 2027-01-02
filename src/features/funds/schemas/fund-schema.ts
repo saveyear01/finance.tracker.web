@@ -13,6 +13,8 @@ export const fundSchema = z.object({
       (value) => value.toLowerCase() !== RESERVED,
       '“Unallocated” is reserved for money that has no allocation yet.',
     ),
+  /** Only asked for, and checked, when adding one. */
+  wallet_id: z.string(),
 })
 
 export type FundFormValues = z.infer<typeof fundSchema>

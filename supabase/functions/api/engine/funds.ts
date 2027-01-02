@@ -1,10 +1,11 @@
 /** Funds ("allocations" in the app): what money is for. */
 import type { Context } from './context.ts'
 import { idsFrom } from './context.ts'
-import { conflict, notFound } from './errors.ts'
+import { conflict, notFound, unprocessable } from './errors.ts'
+import { activeWallet, gather } from './ledger.ts'
 import { cents, compare, dec, sum } from './money.ts'
 import type { FundRow } from './tables.ts'
-import { bool, name, object, parse, withDefault } from './validate.ts'
+import { bool, name, object, parse, uuid, withDefault } from './validate.ts'
 
 const UNALLOCATED = 'Unallocated'
 const NAME_TAKEN = 'You already have a fund with this name.'
@@ -21,6 +22,7 @@ export function ensureUnallocated(ctx: Context): FundRow {
       id: idsFrom(ctx.householdId)(),
       household_id: ctx.householdId,
       name: UNALLOCATED,
+      wallet_id: null,
       is_unallocated: true,
       in_total: true,
       archived_at: null,
@@ -41,6 +43,9 @@ function readMany(ctx: Context, funds: FundRow[]) {
     return {
       id: fund.id,
       name: fund.name,
+      // A copy pulled before the column existed has no value at all.
+      wallet_id: fund.wallet_id ?? null,
+      wallet_name: fund.wallet_id ? (ctx.db.get('wallets', fund.wallet_id)?.name ?? null) : null,
       is_unallocated: fund.is_unallocated,
       balance: dec(sum(held.map((row) => cents(row.balance)))),
       holdings: held.map((row) => ({
@@ -111,15 +116,17 @@ export function listFunds(ctx: Context, query: unknown) {
 export const getFund = (ctx: Context, id: string) => readOne(ctx, find(ctx, id))
 
 export function createFund(ctx: Context, body: unknown) {
-  const data = parse(object({ name }), body, 'body')
+  const data = parse(object({ name, wallet_id: uuid }), body, 'body')
   refuseReserved(data.name)
   refuseTaken(ctx, data.name, null, NAME_TAKEN)
+  const wallet = activeWallet(ctx, data.wallet_id)
   return readOne(
     ctx,
     ctx.db.insert('funds', {
       id: ctx.newId(),
       household_id: ctx.householdId,
       name: data.name,
+      wallet_id: wallet.id,
       is_unallocated: false,
       in_total: true,
       archived_at: null,
@@ -134,6 +141,26 @@ export function updateFund(ctx: Context, id: string, body: unknown) {
   refuseReserved(data.name)
   if (!fund.archived_at) refuseTaken(ctx, data.name, fund.id, NAME_TAKEN)
   return readOne(ctx, ctx.db.update('funds', fund, { name: data.name }))
+}
+
+/**
+ * Choose the one wallet it lives in. Whatever it holds in other wallets is
+ * transferred there in the same change, so sending the wallet it already has
+ * gathers money an old entry's edit or delete left behind.
+ */
+export function setWallet(ctx: Context, id: string, body: unknown) {
+  const { wallet_id } = parse(object({ wallet_id: uuid }), body, 'body')
+  const fund = find(ctx, id)
+  refuseSystem(fund, 'kept in one wallet')
+  if (fund.archived_at) {
+    throw unprocessable(`${fund.name} is archived. Restore it to use it.`, 'fund_archived')
+  }
+  const wallet = activeWallet(ctx, wallet_id)
+  gather(ctx, fund, wallet)
+  return readOne(
+    ctx,
+    fund.wallet_id === wallet.id ? fund : ctx.db.update('funds', fund, { wallet_id: wallet.id }),
+  )
 }
 
 /** Whether Home's total counts it. A display setting; Unallocated's too. */
@@ -174,5 +201,8 @@ export function restoreFund(ctx: Context, id: string) {
     fund.id,
     'An active allocation already uses this name. Rename one of them first.',
   )
-  return readOne(ctx, ctx.db.update('funds', fund, { archived_at: null }))
+  // Its wallet may have been archived meanwhile; then a new one has to be chosen.
+  const wallet = fund.wallet_id ? ctx.db.get('wallets', fund.wallet_id) : undefined
+  const wallet_id = wallet && !wallet.archived_at ? wallet.id : null
+  return readOne(ctx, ctx.db.update('funds', fund, { archived_at: null, wallet_id }))
 }
