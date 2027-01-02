@@ -193,6 +193,14 @@ function withoutHeavy(changes: Changes): Changes {
 /** Other members are only a name on what they recorded. */
 const OWN_ONLY = ['email', 'last_name', 'last_login']
 
+/** The household's rows of `table` this user may have, as `p`. */
+function visibleTo(table: TableName): string {
+  const personal = TABLES[table].personal
+    ? ` and (p.visibility = 'everyone' or p.created_by_user_id = $2::uuid)`
+    : ''
+  return `p.household_id = $1::uuid${personal}`
+}
+
 function selectTable(table: TableName): string {
   const { columns, scope, key, heavy = [] } = TABLES[table]
   const fields = Object.entries(columns)
@@ -211,9 +219,9 @@ function selectTable(table: TableName): string {
     })
   const where =
     scope === 'household_id'
-      ? 't.household_id = $1::uuid'
+      ? visibleTo(table).replaceAll('p.', 't.')
       : `t."${scope.column}" in
-          (select id from public.${scope.parent} where household_id = $1::uuid)`
+          (select p.id from public.${scope.parent} p where ${visibleTo(scope.parent)})`
   const order = ['created_at', ...key].map((column) => `t."${column}"`).join(', ')
   return `'${table}', (select coalesce(json_agg(json_build_object(${fields.join(', ')})
     order by ${order}), '[]'::json) from public.${table} t where ${where})`

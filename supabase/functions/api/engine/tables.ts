@@ -4,6 +4,7 @@
  * "YYYY-MM-DD", timestamps as UTC ISO strings to the microsecond.
  */
 import type { Recurrence } from './dates.ts'
+import type { Spread } from './savings-plan.ts'
 
 type Stamped = { created_at: string; updated_at: string }
 
@@ -165,6 +166,31 @@ export type ReminderSnoozeRow = Stamped & {
   until: string
 }
 
+export type SavingRow = Stamped & {
+  id: string
+  household_id: string
+  created_by_user_id: string | null
+  purpose: string
+  description: string | null
+  target: string
+  use_on: string
+  /** Free text, for the reader: not a wallet. */
+  kept_in: string | null
+  visibility: 'everyone' | 'me'
+  smallest: string
+  spread: Spread
+  started_on: string
+}
+export type SavingAmountRow = Stamped & {
+  id: string
+  saving_id: string
+  amount: string
+  /** Shared by what was put in together. Null: not in yet. */
+  put_in_id: string | null
+  put_in_on: string | null
+  put_in_by_user_id: string | null
+}
+
 export type Tables = {
   users: UserRow
   wallets: WalletRow
@@ -183,6 +209,8 @@ export type Tables = {
   reminders: ReminderRow
   reminder_dones: ReminderDoneRow
   reminder_snoozes: ReminderSnoozeRow
+  savings: SavingRow
+  saving_amounts: SavingAmountRow
 }
 export type TableName = keyof Tables
 
@@ -192,6 +220,8 @@ export type TableDef = {
   /** What ties a row to the household: its own column, or a parent's id. */
   scope: 'household_id' | { column: string; parent: TableName }
   columns: Record<string, Kind>
+  /** Rows with visibility 'me' go only to who made them, children included. */
+  personal?: true
   /** Written but never loaded: too heavy to carry with every copy. */
   heavy?: string[]
 }
@@ -401,6 +431,39 @@ export const TABLES: Record<TableName, TableDef> = {
     key: ['id'],
     scope: { column: 'reminder_id', parent: 'reminders' },
     columns: { id: 'uuid', reminder_id: 'uuid', due_date: 'date', until: 'date', ...stamps },
+  },
+  savings: {
+    key: ['id'],
+    scope: 'household_id',
+    personal: true,
+    columns: {
+      id: 'uuid',
+      household_id: 'uuid',
+      created_by_user_id: 'uuid',
+      purpose: 'text',
+      description: 'text',
+      target: 'decimal',
+      use_on: 'date',
+      kept_in: 'text',
+      visibility: 'text',
+      smallest: 'decimal',
+      spread: 'text',
+      started_on: 'date',
+      ...stamps,
+    },
+  },
+  saving_amounts: {
+    key: ['id'],
+    scope: { column: 'saving_id', parent: 'savings' },
+    columns: {
+      id: 'uuid',
+      saving_id: 'uuid',
+      amount: 'decimal',
+      put_in_id: 'uuid',
+      put_in_on: 'date',
+      put_in_by_user_id: 'uuid',
+      ...stamps,
+    },
   },
 }
 

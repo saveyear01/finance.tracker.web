@@ -19,7 +19,7 @@ import { useNavBadges } from './use-nav-badges'
  * screen readers and pointer users. Below 390px there isn't room for the
  * label, and the active item keeps the mint circle alone.
  *
- * Plan stands for Upcoming, Debts and Reminders, and returns to whichever was
+ * Plan stands for Upcoming, Debts, Reminders and Savings, and returns to whichever was
  * open last.
  * A red dot on it while a bill or a reminder is overdue.
  */

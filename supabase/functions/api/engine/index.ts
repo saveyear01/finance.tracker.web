@@ -18,6 +18,7 @@ import { buildExport } from './exports.ts'
 import * as funds from './funds.ts'
 import * as ledger from './ledger.ts'
 import * as reminders from './reminders.ts'
+import * as savings from './savings.ts'
 import { type Changes, Draft, type Store } from './store.ts'
 import * as upcoming from './upcoming.ts'
 import { readUser, signedIn, updateProfile } from './users.ts'
@@ -238,6 +239,21 @@ route(
   '/reminders/:id/snoozes/',
   (ctx, { ids: [id], body }) => reminders.snooze(ctx, id, body),
   CREATED,
+)
+
+route('GET', '/savings/', (ctx) => savings.listSavings(ctx))
+route('POST', '/savings/', (ctx, { body }) => savings.createSaving(ctx, body), CREATED)
+route('GET', '/savings/:id/', (ctx, { ids: [id] }) => savings.getSaving(ctx, id))
+route('PUT', '/savings/:id/', (ctx, { ids: [id], body }) => savings.updateSaving(ctx, id, body))
+route('DELETE', '/savings/:id/', (ctx, { ids: [id] }) => savings.deleteSaving(ctx, id), EMPTY)
+route(
+  'POST',
+  '/savings/:id/put-ins/',
+  (ctx, { ids: [id], body }) => savings.putIn(ctx, id, body),
+  CREATED,
+)
+route('DELETE', '/savings/:id/put-ins/:id/', (ctx, { ids: [id, putInId] }) =>
+  savings.takeOut(ctx, id, putInId),
 )
 
 route('GET', '/export/', (ctx, { query }) => buildExport(ctx, query))

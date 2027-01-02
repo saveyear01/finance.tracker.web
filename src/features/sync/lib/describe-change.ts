@@ -42,6 +42,8 @@ const LABELS: [RegExp, Label][] = [
     /^\/reminders\//,
     { POST: 'New reminder', PUT: 'Edited reminder', DELETE: 'Deleted reminder' },
   ],
+  [/^\/savings\/[^/]+\/put-ins\//, { POST: 'Put into a saving', DELETE: 'Took out of a saving' }],
+  [/^\/savings\//, { POST: 'New saving', PUT: 'Edited saving', DELETE: 'Deleted saving' }],
   [/^\/users\/me\//, 'Your profile'],
 ]
 
@@ -55,8 +57,8 @@ export function describeChange({ command }: Pending): { title: string; detail: s
 
   const body = (command.body ?? {}) as Record<string, unknown>
   const action = (body.action ?? {}) as Record<string, unknown>
-  const amount = body.amount ?? action.amount ?? body.principal
-  const words = body.note || body.name || body.title || action.note
+  const amount = body.amount ?? action.amount ?? body.principal ?? body.target
+  const words = body.note || body.name || body.title || body.purpose || action.note
   const made = new Date(command.at).toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',

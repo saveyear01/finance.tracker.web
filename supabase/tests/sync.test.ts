@@ -16,6 +16,7 @@ import {
   Unreachable,
 } from '../../src/lib/offline/sync.ts'
 import type { Store } from '../functions/api/engine/index.ts'
+import { planAmounts } from '../functions/api/engine/savings-plan.ts'
 import { answer, type Operation } from '../functions/api/server.ts'
 
 const url = process.env.TEST_DATABASE_URL!
@@ -40,12 +41,13 @@ beforeEach(async () => {
 })
 
 let clock = Date.now()
-function device(storage: Storage = memoryStorage()) {
+const ada = { userId: me, sessionId: session }
+function device(storage: Storage = memoryStorage(), who = ada) {
   const link: Link = { up: true, loseAnswers: false, fail: false }
   const call = async (operation: Operation) => {
     if (!link.up) throw new Unreachable()
     if (link.fail) throw new ServerFailed(500, { error: { code: 'internal_error', message: 'No' } })
-    const reply = await answer(sql, { userId: me, sessionId: session }, operation)
+    const reply = await answer(sql, who, operation)
     if (link.loseAnswers) throw new Unreachable()
     if (reply.status === 401) throw new SessionEnded(reply.body)
     assert.equal(reply.status, 200, JSON.stringify(reply.body))
@@ -58,7 +60,7 @@ function device(storage: Storage = memoryStorage()) {
   }
   let last: Promise<unknown> = Promise.resolve()
   const sync = new Sync({
-    userId: me,
+    userId: who.userId,
     storage,
     remote,
     exclusive: (work) => {
@@ -586,12 +588,167 @@ test('the migration links only allocations whose money is in one wallet', async 
   await spread(a, two, cash.id, 'expense', '-10') // nets to zero, still in both
   await sql`alter table public.funds drop column wallet_id`
   await sql.file(
-    new URL('../migrations/20270102090000_fund_wallet.sql', import.meta.url).pathname,
+    new URL('../migrations/20270102024157_fund_wallet.sql', import.meta.url).pathname,
   )
   await a.sync.sync()
   const linked = (await a.get<Fund[]>('/funds/')).map((f) => [f.name, f.wallet_id])
   assert.deepEqual(linked, [
     ['Unallocated', null], ['One', bdo.id], ['Two', null], ['Empty', null],
   ])
+  await settled(a.sync)
+})
+
+// --- savings -----------------------------------------------------------------
+
+test('the amounts always add up, whatever is asked for', () => {
+  const random = (low: number, high: number) => low + Math.floor(Math.random() * (high - low + 1))
+  for (let i = 0; i < 20_000; i++) {
+    const times = random(1, 200)
+    const smallest = random(1, 5000)
+    const target = times * smallest + random(-50, 1_000_000)
+    for (const spread of ['equal', 'climb', 'small'] as const) {
+      const made = planAmounts(target, times, smallest, spread)
+      if (target <= 0 || times * smallest > target) {
+        assert.equal(made, null)
+        continue
+      }
+      assert.equal(made!.length, times)
+      assert.equal(made!.reduce((a, b) => a + b, 0), target)
+      assert.ok(made!.every((n, k) => Number.isInteger(n) && n >= (made![k - 1] ?? smallest)))
+    }
+  }
+})
+
+type Saving = {
+  id: string
+  purpose: string
+  description: string | null
+  saved: string
+  remaining: string
+  reached: boolean
+  ahead: number
+  is_mine: boolean
+  amounts: { id: string; amount: string; is_in: boolean }[]
+  history: { id: string; amount: string; count: number; by_name: string; put_in_on: string }[]
+}
+const trip = {
+  purpose: 'Japan', target: '1000', use_on: '2027-06-30', visibility: 'everyone',
+  plan: { times: 10, smallest: '50', spread: 'climb' },
+}
+const save = async (d: Device, body: object) =>
+  (await d.post('/savings/', body)) as unknown as Saving
+
+test('a saving made, filled and changed offline lands the same on the server', async () => {
+  const a = device()
+  await a.wallet('BPI')
+  a.link.up = false
+  const made = await save(a, { ...trip, kept_in: 'Envelope', description: '' })
+  assert.equal(made.amounts.length, 10)
+  assert.equal(made.description, null)
+  const ids = made.amounts.map((each) => each.id)
+  const path = `/savings/${made.id}`
+  const two = (await a.post(`${path}/put-ins/`, { amount_ids: [ids[0], ids[9], ids[0]] })) as unknown as Saving
+  assert.equal(two.history.length, 1)
+  assert.deepEqual([two.history[0].count, two.history[0].by_name], [2, 'Ada'])
+  assert.equal(two.saved, two.history[0].amount)
+  await a.post(`${path}/put-ins/`, { amount_ids: [ids[0]] }, 409)
+  await a.post(`${path}/put-ins/`, { amount_ids: [] }, 422)
+
+  // Words only: the amounts stay. A new target: what's in stays, the rest is new.
+  const words = await change(a, 'PUT', `${path}/`, { ...trip, purpose: 'Osaka', plan: null })
+  assert.deepEqual((words.body as Saving).amounts, two.amounts)
+  assert.equal(
+    (await change(a, 'PUT', `${path}/`, { ...trip, target: '2000', plan: null })).code,
+    'saving_plan_required',
+  )
+  const more = await change(a, 'PUT', `${path}/`, {
+    ...trip, target: '2000', plan: { times: 4, smallest: '100', spread: 'equal' },
+  })
+  const changed = more.body as Saving
+  assert.equal(changed.amounts.length, 6)
+  assert.equal(changed.saved, two.saved)
+  assert.equal(changed.amounts.reduce((total, each) => total + Number(each.amount), 0), 2000)
+  await a.post(`${path}/put-ins/`, { amount_ids: [ids[1]] }, 409)
+
+  const rest = changed.amounts.filter((each) => !each.is_in).map((each) => each.id)
+  const full = (await a.post(`${path}/put-ins/`, { amount_ids: rest })) as unknown as Saving
+  assert.deepEqual([full.reached, full.remaining], [true, '0.00'])
+  const out = await change(a, 'DELETE', `${path}/put-ins/${two.history[0].id}/`)
+  assert.equal((out.body as Saving).reached, false)
+
+  a.link.up = true
+  await a.sync.sync()
+  assert.equal(a.sync.pending.length, 0)
+  // No money moved, and nothing in Activity.
+  assert.equal((await a.get('/wallets/'))[0].balance, '1000.00')
+  assert.equal((await a.get<{ items: Leg[] }>('/transactions/')).items.length, 1)
+  await settled(a.sync)
+  assert.equal((await change(a, 'DELETE', `${path}/`)).status, 204)
+  const [{ count }] = await sql`select count(*)::int as count from public.saving_amounts`
+  assert.equal(count, 0)
+  await settled(a.sync)
+})
+
+test('a saving refuses what cannot add up', async () => {
+  const a = device()
+  const codeOf = async (body: object) =>
+    ((await a.post('/savings/', { ...trip, ...body }, 422)) as unknown as {
+      error: { code: string }
+    }).error.code
+  assert.equal(await codeOf({ use_on: '2026-12-31' }), 'saving_date_passed')
+  assert.equal(
+    await codeOf({ plan: { times: 21, smallest: '50', spread: 'equal' } }), 'saving_plan_too_much',
+  )
+  assert.equal(await codeOf({ target: '1000.50' }), 'validation_error')
+  assert.equal(await codeOf({ purpose: ' ' }), 'validation_error')
+  assert.equal(
+    await codeOf({ plan: { times: 201, smallest: '1', spread: 'equal' } }), 'validation_error',
+  )
+})
+
+test('"only me" never reaches anyone else, and only its maker can share or delete', async () => {
+  const ben = randomUUID()
+  const bens = randomUUID()
+  const [home] = await sql`select id from public.households`
+  await sql`insert into auth.users (id, email) values (${ben}, 'ben@example.com')`
+  await sql`insert into auth.sessions (id, user_id) values (${bens}, ${ben})`
+  await sql`insert into public.users (id, household_id, email, first_name, last_name, is_active)
+            values (${ben}, ${home.id}, 'ben@example.com', 'Ben', 'X', true)`
+  const a = device()
+  const b = device(memoryStorage(), { userId: ben, sessionId: bens })
+  const gift = await save(a, { ...trip, purpose: 'Gift for Ben', visibility: 'me' })
+  const shared = await save(a, trip)
+
+  const copy = await b.sync.current()
+  assert.ok(!JSON.stringify(copy.snapshot()).includes('Gift for Ben'))
+  assert.ok(!JSON.stringify(copy.snapshot()).includes(gift.id), 'nor its amounts')
+  assert.deepEqual((await b.get<Saving[]>('/savings/')).map((s) => s.purpose), ['Japan'])
+  // Asking the server outright, past the app's own copy.
+  for (const [method, path, body] of [
+    ['PUT', `/savings/${gift.id}/`, { ...trip, plan: null }],
+    ['POST', `/savings/${gift.id}/put-ins/`, { amount_ids: [gift.amounts[0].id] }],
+    ['DELETE', `/savings/${gift.id}/`, undefined],
+  ] as const) {
+    const reply = await answer(sql, { userId: ben, sessionId: bens }, {
+      op: 'command', command: { id: randomUUID(), method, path, body, today: '2026-12-31' },
+    })
+    assert.equal((reply.body as CommandAnswer).status, 404, `${method} ${path}`)
+  }
+
+  // Shared: Ben can put money in, not hide it or delete it.
+  const path = `/savings/${shared.id}/`
+  const put = (await b.post(`${path}put-ins/`, { amount_ids: [shared.amounts[0].id] })) as unknown as Saving
+  assert.deepEqual([put.is_mine, put.history[0].by_name], [false, 'Ben'])
+  assert.equal((await change(b, 'PUT', path, { ...trip, visibility: 'me', plan: null })).code, 'saving_not_yours')
+  assert.equal((await change(b, 'DELETE', path)).code, 'saving_not_yours')
+  // Ada hides it: gone from Ben's device at the next sync, along with what he had waiting.
+  await a.sync.sync()
+  b.link.up = false
+  await b.post(`${path}put-ins/`, { amount_ids: [shared.amounts[1].id] })
+  await change(a, 'PUT', path, { ...trip, visibility: 'me', plan: null })
+  b.link.up = true
+  await b.sync.sync()
+  assert.equal((await b.get<Saving[]>('/savings/')).length, 0)
+  assert.equal(b.sync.refused[0].refused?.code, 'saving_not_found')
   await settled(a.sync)
 })
