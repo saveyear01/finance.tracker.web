@@ -6,6 +6,7 @@ import {
   Landmark,
   Minus,
   PieChart,
+  PiggyBank,
   Plus,
   Search,
   Shuffle,
@@ -27,6 +28,7 @@ import { useNewEntry } from '@/components/layouts/new-entry'
 import { NAV_ITEMS } from '@/config/navigation'
 import { useDebts } from '@/features/debts'
 import { fundColors, useFunds } from '@/features/funds'
+import { useSavings } from '@/features/savings'
 import type { LedgerAction } from '@/features/transactions'
 import { useDueNow } from '@/features/upcoming'
 import { useWallets } from '@/features/wallets'
@@ -65,7 +67,7 @@ export function isTyping(event: KeyboardEvent): boolean {
 
 /**
  * ⌘K / Ctrl+K from anywhere on a big screen (design/navigation-redesign.html,
- * 2026-11-13): jump to a page, wallet, allocation, bill or debt by name, or
+ * 2026-11-13): jump to a page, wallet, allocation, bill, debt or saving by name, or
  * start an entry ("Expense from GCash"). A centred search field — the one
  * overlay besides delete confirmations that isn't a drawer, since it is a
  * field to type in rather than a form.
@@ -118,6 +120,7 @@ function Palette({ onDone }: { onDone: () => void }) {
   const { wallets } = useWallets()
   const { funds } = useFunds()
   const { debts } = useDebts()
+  const { savings } = useSavings()
   const { owed } = useDueNow()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -177,8 +180,11 @@ function Palette({ onDone }: { onDone: () => void }) {
     for (const debt of debts) {
       list.push({ id: `d-${debt.id}`, section: 'Go to', label: debt.name, hint: `Debt · ${formatMoney(debt.remaining)} left`, keywords: debt.lender ?? '', icon: Landmark, run: go(`/debts/${debt.id}`) })
     }
+    for (const saving of savings) {
+      list.push({ id: `s-${saving.id}`, section: 'Go to', label: saving.purpose, hint: `Saving · ${formatMoney(saving.saved)}`, icon: PiggyBank, run: go(`/savings/${saving.id}`) })
+    }
     return list
-  }, [navigate, record, wallets, funds, debts, owed, query])
+  }, [navigate, record, wallets, funds, debts, savings, owed, query])
 
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -189,7 +195,7 @@ function Palette({ onDone }: { onDone: () => void }) {
     // With nothing typed: the three actions and the pages only.
     const pool = words.length ? matched : matched.filter((c) => c.section === 'Actions' || c.id.startsWith('page-'))
     const actions = pool.filter((c) => c.section === 'Actions').slice(0, words.length ? SECTION_LIMIT : 4)
-    const goTo = pool.filter((c) => c.section === 'Go to').slice(0, words.length ? SECTION_LIMIT : 10)
+    const goTo = pool.filter((c) => c.section === 'Go to').slice(0, words.length ? SECTION_LIMIT : 12)
     return [...actions, ...goTo]
   }, [commands, query])
 
@@ -211,7 +217,7 @@ function Palette({ onDone }: { onDone: () => void }) {
           aria-controls={listId}
           aria-activedescendant={results[index] ? `${listId}-${results[index].id}` : undefined}
           aria-label="Search or jump to"
-          placeholder="Search wallets, allocations, bills, debts…"
+          placeholder="Search wallets, allocations, bills, debts, savings…"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)

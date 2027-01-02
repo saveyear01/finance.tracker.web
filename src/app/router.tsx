@@ -17,6 +17,8 @@ import { ProfileExportRoute } from './routes/profile-export'
 import { ProfileIncomeSplitRoute } from './routes/profile-income-split'
 import { ProfileSettingsRoute } from './routes/profile-settings'
 import { RemindersRoute } from './routes/reminders'
+import { SavingDetailRoute } from './routes/saving-detail'
+import { SavingsRoute } from './routes/savings'
 import { TransactionsRoute } from './routes/transactions'
 import { UpcomingDetailRoute } from './routes/upcoming-detail'
 import { UpcomingRoute } from './routes/upcoming'
@@ -57,6 +59,8 @@ export function AppRouter() {
           <Route path="/debts" element={<DebtsRoute />} />
           <Route path="/debts/:debtId" element={<DebtDetailRoute />} />
           <Route path="/reminders" element={<RemindersRoute />} />
+          <Route path="/savings" element={<SavingsRoute />} />
+          <Route path="/savings/:savingId" element={<SavingDetailRoute />} />
           <Route path="/profile" element={<ProfileRoute />} />
           <Route path="/profile/settings" element={<ProfileSettingsRoute />} />
           <Route path="/profile/income-split" element={<ProfileIncomeSplitRoute />} />

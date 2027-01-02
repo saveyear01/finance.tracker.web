@@ -4,8 +4,8 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useNavBadges } from './use-nav-badges'
 
 const KEY = 'plan-tab'
-type PlanPath = '/upcoming' | '/debts' | '/reminders'
-const PATHS: PlanPath[] = ['/upcoming', '/debts', '/reminders']
+type PlanPath = '/upcoming' | '/debts' | '/reminders' | '/savings'
+const PATHS: PlanPath[] = ['/upcoming', '/debts', '/reminders', '/savings']
 
 /** Where the pill's Plan goes: the half of Plan open last, on this device. */
 export function lastPlanPath(): PlanPath {
@@ -26,11 +26,12 @@ function remember(path: PlanPath) {
 }
 
 /**
- * Plan's tabs on a phone — Upcoming, Debts and Reminders (2026-12-12) as one
- * page, the way Funds held Wallets and Allocations (design/navigation-redesign.html). Each is
+ * Plan's tabs on a phone — Upcoming, Debts, Reminders (2026-12-12) and Savings
+ * (2027-01-02) as one page, the way Funds held Wallets and Allocations (design/navigation-redesign.html). Each is
  * still its own route, so a link or a reload lands where it should; this
  * only joins them under the one pill item. Hidden from `lg`, where the
- * sidebar lists both.
+ * sidebar lists them. Each tab is as wide as its label
+ * needs, so four fit a phone.
  */
 export function PlanSwitch() {
   const { pathname } = useLocation()
@@ -42,10 +43,11 @@ export function PlanSwitch() {
     { path: '/upcoming', label: 'Upcoming', count: overdue },
     { path: '/debts', label: 'Debts' },
     { path: '/reminders', label: 'Reminders', count: reminders },
+    { path: '/savings', label: 'Savings' },
   ]
 
   return (
-    <nav aria-label="Plan" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 lg:hidden">
+    <nav aria-label="Plan" className="flex gap-0.5 rounded-lg bg-muted p-1 lg:hidden">
       {tabs.map(({ path, label, count }) => (
         <NavLink
           key={path}
@@ -53,7 +55,7 @@ export function PlanSwitch() {
           replace
           className={({ isActive }) =>
             [
-              'flex h-9 items-center justify-center gap-1.5 rounded-[0.625rem] text-sm font-semibold transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+              'flex h-9 flex-auto items-center justify-center gap-1 rounded-[0.625rem] px-1 text-[0.8125rem] min-[390px]:text-sm font-semibold transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
               isActive
                 ? 'bg-card text-foreground ring-1 ring-border'
                 : 'text-muted-foreground hover:text-foreground',

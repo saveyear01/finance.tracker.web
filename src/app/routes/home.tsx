@@ -5,6 +5,7 @@ import { MonthSoFar } from '@/features/analytics'
 import { useCurrentUser } from '@/features/auth'
 import { fundColors, OverdrawnNotice, useFunds } from '@/features/funds'
 import { SetupChecklist, useSetupProgress } from '@/features/onboarding'
+import { SavingsCard } from '@/features/savings'
 import {
   ActionDrawer,
   BalanceCard,
@@ -29,6 +30,8 @@ import { DueThisMonth } from '@/features/upcoming'
  * 4. How's the month? — spent today, in and out; from `lg` also what was
  *    kept and a bar per day of spending. Off until something has been
  *    recorded for a household still setting up.
+ * 5. What am I saving for? — Savings, under the bills (2027-01-02): the two
+ *    with the nearest dates.
  *
  * Gone from Home, each still a tap away: the allocation list and "set
  * aside" (Funds → Allocations), "more than your balance" (Upcoming), the
@@ -134,8 +137,9 @@ export function HomeRoute() {
             />
           </div>
         )}
-        <div className="min-w-0 lg:col-start-2 lg:row-span-5 lg:row-start-1">
+        <div className="min-w-0 lg:col-start-2 lg:row-span-5 lg:row-start-1 space-y-4 lg:space-y-6">
           <DueThisMonth />
+          {!(showChecklist && setup.nothingRecorded) && <SavingsCard />}
         </div>
         {!(showChecklist && setup.nothingRecorded) && (
           // From lg, under the balance card (2026-11-13, the user's call),

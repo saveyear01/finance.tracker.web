@@ -6,6 +6,7 @@ import {
   ChartPie,
   House,
   Landmark,
+  PiggyBank,
   TrendingUp,
   UserRound,
   Wallet,
@@ -65,6 +66,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Debts', to: '/debts', icon: Landmark, group: 'plan', badge: 'behind' },
   // Dated notes about money (2026-12-12), Plan's third tab.
   { label: 'Reminders', to: '/reminders', icon: BellRing, group: 'plan', badge: 'reminders' },
+  // Goals and their amounts (2027-01-02), Plan's fourth tab.
+  { label: 'Savings', to: '/savings', icon: PiggyBank, group: 'plan' },
   { label: 'Profile', to: '/profile', icon: UserRound, group: 'you' },
 ]
 
@@ -98,7 +101,7 @@ export const PILL_ITEMS: PillItem[] = [
     label: 'Plan',
     to: '/upcoming',
     icon: CalendarClock,
-    matches: ['/upcoming', '/debts', '/reminders'],
+    matches: ['/upcoming', '/debts', '/reminders', '/savings'],
   },
 ]
 
@@ -142,6 +145,7 @@ export const SUB_PAGES: SubPage[] = [
   { path: '/allocations/:fundId', title: 'Allocation', back: '/allocations', splitIn: 'Allocations' },
   // One debt in full. `:debtId` stands for any one segment — see `matchSubPage`.
   { path: '/debts/:debtId', title: 'Debt', back: '/debts', splitIn: 'Debts' },
+  { path: '/savings/:savingId', title: 'Saving', back: '/savings', splitIn: 'Savings' },
   // One due date of one bill.
   { path: '/upcoming/:expenseId/:dueDate', title: 'Upcoming expense', back: '/upcoming' },
   // One note's expenses or income; the tab, note and range are in the query.
