@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { useWalletBreakdowns } from '../hooks/use-wallet-breakdowns'
 import { useRestoreWallet } from '../hooks/use-mutate-wallet'
 import { useWallets } from '../hooks/use-wallets'
-import { canArchive, WALLET_TYPE_META } from '../lib/wallet-meta'
+import { archiveBlockedReason, WALLET_TYPE_META } from '../lib/wallet-meta'
 import { WalletAvatar } from './wallet-avatar'
 import type { Wallet } from '../types'
 
@@ -77,7 +77,13 @@ export function WalletDetail({
 
   const { label } = WALLET_TYPE_META[wallet.type]
   const archived = wallet.archived_at !== null
-  const items = (breakdowns.get(wallet.id) ?? []).map((item) => ({ ...item, color: colors.get(item.id) }))
+  const held = breakdowns.get(wallet.id) ?? []
+  // Every allocation that lives here, the empty ones too, after what it holds.
+  const empty = funds
+    .filter((fund) => fund.wallet_id === wallet.id && !held.some((item) => item.id === fund.id))
+    .map((fund) => ({ id: fund.id, label: fund.name, amount: '0.00' }))
+  const items = [...held, ...empty].map((item) => ({ ...item, color: colors.get(item.id) }))
+  const blocked = archiveBlockedReason(wallet, funds)
   const holding = items.filter((item) => Number(item.amount) !== 0).length
   const formatted = formatMoney(wallet.balance)
   const point = formatted.lastIndexOf('.')
@@ -109,15 +115,15 @@ export function WalletDetail({
     <Button
       variant="outline"
       className={cn('text-destructive', className)}
-      disabled={!canArchive(wallet)}
+      disabled={blocked !== null}
       onClick={() => onArchive(wallet)}
     >
       <Archive />
       Archive
     </Button>
   )
-  const archiveReason = !canArchive(wallet) && (
-    <p className="text-right text-xs text-muted-foreground">Archive: only an empty wallet.</p>
+  const archiveReason = blocked && (
+    <p className="text-right text-xs text-muted-foreground">Archive: {blocked}.</p>
   )
 
   const hero = (
@@ -147,7 +153,11 @@ export function WalletDetail({
         What it holds
         <span className="text-xs font-normal text-muted-foreground">by allocation</span>
       </h2>
-      <BreakdownList items={items} empty="Nothing in this wallet yet." />
+      <BreakdownList items={items} empty={
+          empty.length > 0
+            ? `Empty. ${empty.map((item) => item.label).join(', ')} ${empty.length === 1 ? 'lives' : 'live'} here.`
+            : 'Nothing in this wallet yet.'
+        } />
     </section>
   )
 

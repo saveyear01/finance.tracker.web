@@ -60,14 +60,17 @@ type EntryBase = {
   note?: string
 }
 
-export type IncomeInput = EntryBase & {
-  wallet_id: string
-} & ({ fund_id: string; auto_allocate?: false } | { auto_allocate: true; fund_id?: never })
+/**
+ * An allocation lives in one wallet, so an entry needs only the allocation.
+ * `wallet_id` is for Unallocated money, which can sit in any wallet.
+ */
+type InWallet = { wallet_id?: string }
 
-export type ExpenseInput = EntryBase & { wallet_id: string; fund_id: string }
+export type IncomeInput = EntryBase & InWallet & ({ fund_id: string; auto_allocate?: false } | { auto_allocate: true; fund_id?: never })
 
-export type ReallocationInput = EntryBase & {
-  wallet_id: string
+export type ExpenseInput = EntryBase & InWallet & { fund_id: string }
+
+export type ReallocationInput = EntryBase & InWallet & {
   from_fund_id: string
   to_fund_id: string
 }
@@ -79,7 +82,7 @@ export type TransferInput = EntryBase & {
 }
 
 /** An adjustment keeps its direction when edited; only the size changes. */
-export type AdjustmentInput = EntryBase & { wallet_id: string; fund_id: string }
+export type AdjustmentInput = EntryBase & InWallet & { fund_id: string }
 
 export type ActionInput =
   | IncomeInput

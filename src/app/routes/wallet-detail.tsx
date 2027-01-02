@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 
 import { SplitView } from '@/components/layouts/split-view'
 import { ActionDrawer, QuickActions, TransactionFeed, type LedgerAction } from '@/features/transactions'
+import { useFunds } from '@/features/funds'
 import { ArchiveWalletDrawer, WalletDetail, WalletDrawer, type Wallet } from '@/features/wallets'
 
 import { WalletsList } from './wallets-list'
@@ -21,6 +22,10 @@ import { WalletsList } from './wallets-list'
  */
 export function WalletDetailRoute() {
   const { walletId } = useParams()
+  const { funds } = useFunds()
+  const loose = funds
+    .find((fund) => fund.is_unallocated)
+    ?.holdings.some((held) => held.wallet_id === walletId && Number(held.balance) > 0)
   const [action, setAction] = useState<LedgerAction | null>(null)
   // Each doubles as its drawer's open state.
   const [editing, setEditing] = useState<Wallet | null>(null)
@@ -35,7 +40,7 @@ export function WalletDetailRoute() {
             id={walletId}
             onEdit={setEditing}
             onArchive={setArchiving}
-            actions={<QuickActions onAction={setAction} />}
+            actions={<QuickActions onAction={setAction} transfer={loose} />}
             activity={
               <TransactionFeed
                 filter={{ walletId, excludeType: 'transfer' }}

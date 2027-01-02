@@ -31,9 +31,18 @@ cp -R "$API/tests" "$WORK/tests"
 cp "$WEB/supabase/tests/conftest.py" "$WORK/tests/conftest.py"
 cp "$API/pyproject.toml" "$WORK/"
 rm -rf "$WORK/tests/core" "$WORK/tests/health" "$WORK/tests/allocations/test_split.py"
+# Written for an allocation spread over several wallets, which this backend
+# refuses; sync.test.ts has the rules that replaced it.
+TWO_WALLETS="test_type_filter_uses_the_uis_kinds \
+  or test_exclude_type_drops_transfers_from_an_allocations_legs or test_filters_combine \
+  or test_a_borrowed_fund_has_nothing_to_move_or_transfer \
+  or test_other_users_wallets_and_funds_are_refused \
+  or test_wallet_filter_lists_only_that_wallets_legs \
+  or test_fund_filter_lists_only_that_funds_legs"
 cd "$WORK"
 # Settings are read from the API's folder but nothing here connects with them.
 [ -f "$API/.env" ] && cp "$API/.env" "$WORK/.env"
 PYTHONPATH="$API" "${PYTHON:-python3}" -m pytest -q -p no:cacheprovider \
   -k "not (cookie or token or refresh or create_user or change_password or new_accounts \
-    or validates_its_input or once_the_account_is_deactivated)" "${@:-tests}"
+    or validates_its_input or once_the_account_is_deactivated \
+    or $TWO_WALLETS)" "${@:-tests}"

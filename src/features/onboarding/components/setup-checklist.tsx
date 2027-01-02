@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { FundDrawer } from '@/features/funds'
-import { WalletDrawer } from '@/features/wallets'
+import { useWalletOptions, WalletDrawer } from '@/features/wallets'
 import { formatMoney } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
@@ -65,6 +65,7 @@ export function SetupChecklist({
   onHide?: () => void
 }) {
   const navigate = useNavigate()
+  const walletOptions = useWalletOptions()
   const [drawer, setDrawer] = useState<'wallet' | 'fund' | null>(null)
   const { done, doneCount } = progress
   const next = STEPS.find((step) => !done[step.id])?.id
@@ -142,9 +143,9 @@ export function SetupChecklist({
                 <Button
                   variant={step.id === next ? 'default' : 'ghost'}
                   size="sm"
-                  // Income needs a wallet to land in; the form would only
-                  // say so.
-                  disabled={step.id === 'income' && !done.wallet}
+                  // An allocation lives in a wallet, and income lands in one;
+                  // the form would only say so.
+                  disabled={(step.id === 'income' || step.id === 'allocations') && !done.wallet}
                   className="col-start-2 justify-self-start sm:col-start-3"
                   onClick={run[step.id]}
                 >
@@ -157,7 +158,7 @@ export function SetupChecklist({
       </ol>
 
       <WalletDrawer open={drawer === 'wallet'} onOpenChange={(open) => !open && setDrawer(null)} />
-      <FundDrawer open={drawer === 'fund'} onOpenChange={(open) => !open && setDrawer(null)} />
+      <FundDrawer walletOptions={walletOptions} open={drawer === 'fund'} onOpenChange={(open) => !open && setDrawer(null)} />
     </section>
   )
 }

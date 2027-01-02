@@ -367,7 +367,7 @@ export function deleteCharge(ctx: Context, id: string, chargeId: string) {
 // --- paying -----------------------------------------------------------------
 
 export const debtPaymentFields = {
-  wallet_id: uuid,
+  wallet_id: optional(uuid),
   fund_id: uuid,
   amount,
   date: optional(date),
@@ -375,7 +375,7 @@ export const debtPaymentFields = {
 }
 
 type PaymentInput = {
-  wallet_id: string
+  wallet_id: string | null
   fund_id: string
   amount: string
   date: string | null

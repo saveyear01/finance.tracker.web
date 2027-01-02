@@ -125,7 +125,8 @@ export type DebtChargeInput = {
 
 /** Body of `POST /debts/{id}/payments/`. */
 export type DebtPaymentInput = {
-  wallet_id: string
+  /** Only for Unallocated money. */
+  wallet_id?: string
   fund_id: string
   amount: string
   date: string

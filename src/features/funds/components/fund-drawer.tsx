@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 
+import { FormPicker, type PickerOption } from '@/components/form-picker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,9 +27,11 @@ type Props = {
   onOpenChange: (open: boolean) => void
   /** Present when renaming an existing fund; absent when adding a new one. */
   fund?: Fund | null
+  /** The active wallets (`useWalletOptions`): a new allocation needs one. */
+  walletOptions: PickerOption[]
 }
 
-export function FundDrawer({ open, onOpenChange, fund = null }: Props) {
+export function FundDrawer({ open, onOpenChange, fund = null, walletOptions }: Props) {
   const isEditing = fund !== null
 
   const createFund = useCreateFund()
@@ -37,20 +40,27 @@ export function FundDrawer({ open, onOpenChange, fund = null }: Props) {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<FundFormValues>({
     resolver: zodResolver(fundSchema),
-    defaultValues: { name: '' },
+    defaultValues: { name: '', wallet_id: '' },
   })
 
   // Reload whenever the drawer opens onto a different fund — the component
   // stays mounted between openings.
   useEffect(() => {
     if (open) {
-      reset({ name: fund?.name ?? '' })
+      reset({
+        name: fund?.name ?? '',
+        wallet_id: walletOptions.length === 1 ? walletOptions[0].value : '',
+      })
     }
+    // The wallets refetching must not wipe what is being typed.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fund, reset])
 
   const close = (next: boolean) => {
@@ -62,12 +72,14 @@ export function FundDrawer({ open, onOpenChange, fund = null }: Props) {
     onOpenChange(next)
   }
 
-  const onSubmit = handleSubmit(({ name }) => {
+  const onSubmit = handleSubmit(({ name, wallet_id }) => {
     const done = { onSuccess: () => close(false) }
     if (fund) {
       updateFund.mutate({ id: fund.id, name }, done)
+    } else if (!wallet_id) {
+      setError('wallet_id', { message: 'Choose a wallet.' })
     } else {
-      createFund.mutate({ name }, done)
+      createFund.mutate({ name, wallet_id }, done)
     }
   })
 
@@ -104,6 +116,21 @@ export function FundDrawer({ open, onOpenChange, fund = null }: Props) {
                 />
                 <FieldError errors={[errors.name]} />
               </Field>
+              {!isEditing && (
+                <div className="space-y-1.5">
+                  <FormPicker
+                    control={control}
+                    name="wallet_id"
+                    label="Wallet"
+                    placeholder={walletOptions.length ? 'Choose a wallet' : 'Add a wallet first'}
+                    options={walletOptions}
+                    error={errors.wallet_id}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Its money lives here. One wallet can hold many allocations.
+                  </p>
+                </div>
+              )}
             </FieldGroup>
           </div>
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChartPie, ChevronRight } from 'lucide-react'
+import { ChartPie, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { AddCard } from '@/components/add-card'
@@ -8,7 +8,15 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AllocationBanner } from '@/features/allocations'
-import { allocationGroups, FundDrawer, FundRows, useFunds, type Fund } from '@/features/funds'
+import {
+  allocationGroups,
+  FundDrawer,
+  FundRows,
+  needsWallet,
+  useFunds,
+  type Fund,
+} from '@/features/funds'
+import { useWalletOptions } from '@/features/wallets'
 import { useIsCompact } from '@/hooks/use-compact'
 import { getApiErrorMessage } from '@/lib/api-client'
 
@@ -19,9 +27,9 @@ const centsOf = (funds: Fund[]) => funds.reduce((sum, fund) => sum + Math.round(
  * The Allocations list: what the money is for. (In code and the API these
  * are still "funds"; the UI has called them allocations since 2026-09-11.)
  * A page of its own since 2026-11-13 — it was a tab of Funds, beside
- * Wallets. On a phone it is the /allocations page, reached from the Wallets
- * page's link (the pill's Wallets item stands for both); on a big screen it
- * is also the left pane beside an open allocation (`selectedId`).
+ * Wallets. On a phone it is what the pill opens (2027-01-02, the user's call),
+ * with a button to Wallets; on a big screen it is also the left pane beside an
+ * open allocation (`selectedId`).
  *
  * In two sections (2026-11-11), replacing a "Not in total" badge on most
  * rows: **Counted on Home** — the allocations in Home's balance — and **Set
@@ -39,25 +47,36 @@ export function AllocationsList({ selectedId }: { selectedId?: string }) {
   const [adding, setAdding] = useState(false)
   const { funds, isLoading, isError, error } = useFunds({ includeArchived: true })
   const { active, counted, aside, archived } = allocationGroups(funds)
+  const walletOptions = useWalletOptions()
+  const unlinked = active.filter(needsWallet)
   const showArchived = expanded || archived.some((fund) => fund.id === selectedId)
 
   return (
     <div className="space-y-3">
       {compact && (
         <div className="flex justify-end">
-          <Link
-            to="/wallets"
-            className="inline-flex items-center gap-0.5 rounded-md text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
+          <Button variant="outline" nativeButton={false} render={<Link to="/wallets" />}>
+            <Wallet />
             Wallets
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </Link>
+          </Button>
         </div>
       )}
 
       {isError && (
         <Alert variant="destructive">
           <AlertDescription>{getApiErrorMessage(error, 'Could not load your allocations.')}</AlertDescription>
+        </Alert>
+      )}
+
+      {unlinked.length > 0 && (
+        <Alert>
+          <AlertDescription>
+            {unlinked.length === 1
+              ? `${unlinked[0].name} needs a wallet.`
+              : `${unlinked.length} allocations need a wallet: ${unlinked.map((fund) => fund.name).join(', ')}.`}{' '}
+            Open {unlinked.length === 1 ? 'it' : 'each one'} to choose. Until then, income and
+            expenses can't use {unlinked.length === 1 ? 'it' : 'them'}.
+          </AlertDescription>
         </Alert>
       )}
 
@@ -106,7 +125,7 @@ export function AllocationsList({ selectedId }: { selectedId?: string }) {
           </Button>
         ))}
 
-      <FundDrawer open={adding} fund={null} onOpenChange={setAdding} />
+      <FundDrawer walletOptions={walletOptions} open={adding} fund={null} onOpenChange={setAdding} />
     </div>
   )
 }

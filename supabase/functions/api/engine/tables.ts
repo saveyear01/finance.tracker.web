@@ -38,6 +38,8 @@ export type FundRow = Stamped & {
   id: string
   household_id: string
   name: string
+  /** The one wallet it lives in. Null: not chosen yet, or Unallocated (any wallet). */
+  wallet_id: string | null
   is_unallocated: boolean
   in_total: boolean
   archived_at: string | null
@@ -238,6 +240,7 @@ export const TABLES: Record<TableName, TableDef> = {
       id: 'uuid',
       household_id: 'uuid',
       name: 'text',
+      wallet_id: 'uuid',
       is_unallocated: 'bool',
       in_total: 'bool',
       archived_at: 'timestamp',

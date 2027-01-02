@@ -21,7 +21,7 @@ import {
 import { FieldError } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 import { useAllocation } from '@/features/allocations'
-import { fundColors, useFunds } from '@/features/funds'
+import { fundColors, needsWallet, useFunds } from '@/features/funds'
 import { useWallets, WalletAvatar } from '@/features/wallets'
 import { getApiErrorMessage } from '@/lib/api-client'
 import { formatMoney } from '@/lib/money'
@@ -97,6 +97,7 @@ function editValues(action: EditableAction, legs: Transaction[]): ActionFormValu
   const blank = {
     action,
     wallet_id: first.wallet_id,
+    needs_wallet: false,
     to_wallet_id: '',
     fund_id: first.fund_id ?? '',
     to_fund_id: '',
@@ -117,7 +118,12 @@ function editValues(action: EditableAction, legs: Transaction[]): ActionFormValu
         amount: asTyped(legs.reduce((sum, leg) => sum + centsOf(leg.amount), 0)),
       }
     case 'reallocation':
-      return { ...blank, fund_id: out.fund_id ?? '', to_fund_id: into.fund_id ?? '' }
+      return {
+        ...blank,
+        wallet_id: out.wallet_id,
+        fund_id: out.fund_id ?? '',
+        to_fund_id: into.fund_id ?? '',
+      }
     case 'transfer':
       return { ...blank, wallet_id: out.wallet_id, to_wallet_id: into.wallet_id }
     default:
@@ -173,7 +179,7 @@ function SplitPreview({
   colors,
 }: {
   totalCents: number
-  shares: { fundId: string; name: string; percent: number; cents: number }[]
+  shares: { fundId: string; name: string; wallet: string; percent: number; cents: number }[]
   colors: Map<string, string>
 }) {
   const shown = shares.filter((share) => share.cents > 0)
@@ -198,7 +204,7 @@ function SplitPreview({
         {shown.map((share) => (
           <div key={share.fundId} className="contents">
             <dt className="truncate text-muted-foreground">
-              {share.name} · {share.percent}%
+              {share.name} · {share.percent}%{share.wallet && ` · ${share.wallet}`}
             </dt>
             <dd className="text-right font-medium tabular-nums">
               {formatMoney(share.cents / 100)}
@@ -254,8 +260,12 @@ export type ActionVia = {
  * keypad, the note and the date, and differ only in which wallets and funds
  * they touch.
  *
- * A move or a transfer only offers what can actually be moved: the funds a
- * wallet holds, with how much, and the amount is checked against that before
+ * Only allocations are chosen (2027-01-02): each lives in one wallet, which
+ * the form names but never asks for. A wallet is asked for only where the
+ * allocation can't say it — Unallocated money, and a transfer's two ends.
+ *
+ * A move or a transfer only offers what can actually be moved: the
+ * allocations holding something, with how much, and the amount is checked against that before
  * submitting (the API checks again and is the authority). An EXPENSE offers
  * every allocation and may spend past what's there (decided 2026-10-05):
  * the allocation goes negative — borrowed against — and the line under the
@@ -283,8 +293,8 @@ export function ActionDrawer({
   editing?: Transaction[] | null
   /** Record it through someone else's endpoint instead. */
   via?: ActionVia | null
-  /** Picked up front when recording — from a wallet's or an allocation's own
-   * page, so "Expense" there starts from that wallet or allocation. */
+  /** When recording from an allocation's page, or its command: that one,
+   * picked. From a wallet's page: only the allocations living in it. */
   preset?: { walletId?: string; fundId?: string } | null
   /** A NEW action was saved (not an edit), with every leg the API wrote —
    * Home plays an income's split on the balance card from them. */
@@ -367,6 +377,7 @@ export function ActionDrawer({
     defaultValues: {
       action: 'income',
       wallet_id: '',
+      needs_wallet: false,
       to_wallet_id: '',
       fund_id: '',
       to_fund_id: '',
@@ -378,14 +389,51 @@ export function ActionDrawer({
     },
   })
 
-  const walletId = useWatch({ control, name: 'wallet_id' })
+  const pickedWalletId = useWatch({ control, name: 'wallet_id' })
   const toWalletId = useWatch({ control, name: 'to_wallet_id' })
   const fundId = useWatch({ control, name: 'fund_id' })
   const toFundId = useWatch({ control, name: 'to_fund_id' })
   const autoAllocate = useWatch({ control, name: 'auto_allocate' })
   const amount = useWatch({ control, name: 'amount' })
 
-  // A fresh form each time the drawer opens. The first wallet is picked, and
+  const unallocated = funds.find((fund) => fund.is_unallocated)
+  /**
+   * The wallet an allocation's side of this entry is in: where the entry
+   * being edited already has it (the API keeps that too), else the one it
+   * lives in. '' when it has none yet, or for Unallocated until one is picked.
+   */
+  const homeOf = (id: string): string => {
+    if (!id) return ''
+    if (id === unallocated?.id || action === 'transfer') return pickedWalletId
+    const kept = editing?.find((leg) => leg.fund_id === id)?.wallet_id
+    return kept ?? funds.find((fund) => fund.id === id)?.wallet_id ?? ''
+  }
+
+  /** Which allocations an entry can start from — of one wallet, when opened there. */
+  const sources = (wallet?: string) => {
+    const used = new Set(editing?.map((leg) => leg.fund_id))
+    const purposes = pickable.funds.filter((fund) => !fund.is_unallocated)
+    return pickable.funds.filter((fund) => {
+      if (used.has(fund.id)) return true
+      if (fund.is_unallocated) {
+        const loose = fund.holdings.some(
+          (held) => Number(held.balance) > 0 && (!wallet || held.wallet_id === wallet),
+        )
+        // Money with no purpose is spent or moved where there is some. Income
+        // goes to a purpose, unless there is none, or it is this wallet's.
+        return action === 'income' ? purposes.length === 0 || Boolean(wallet) : loose
+      }
+      if (wallet && fund.wallet_id !== wallet) return false
+      return action !== 'reallocation' || heldAtHome(fund.id) > 0
+    })
+  }
+  const heldAtHome = (id: string) => {
+    const fund = funds.find((candidate) => candidate.id === id)
+    const kept = editing?.find((leg) => leg.fund_id === id)?.wallet_id
+    return heldCents.get(`${kept ?? fund?.wallet_id}:${id}`) ?? 0
+  }
+
+  // A fresh form each time the drawer opens. An only wallet is picked, and
   // income auto-allocates when an allocation exists — the point of having one.
   // Editing opens on the action as it stands.
   const editingGroup = editing?.[0]?.group_id
@@ -397,18 +445,27 @@ export function ActionDrawer({
       return
     }
     const prefill = via?.prefill
+    const choices = sources(preset?.walletId)
     reset({
       action,
       wallet_id:
         prefill?.walletId ??
         preset?.walletId ??
         (activeWallets.length === 1 ? activeWallets[0].id : ''),
+      needs_wallet: false,
       to_wallet_id: prefill?.toWalletId ?? '',
-      fund_id: prefill?.fundId ?? preset?.fundId ?? '',
+      fund_id:
+        action === 'transfer'
+          ? (unallocated?.id ?? '')
+          : (prefill?.fundId ??
+            preset?.fundId ??
+            // The one allocation of the wallet this was opened from.
+            (preset?.walletId && choices.length === 1 ? choices[0].id : '')),
       to_fund_id: prefill?.toFundId ?? '',
-      // Income from an allocation's page goes to that allocation, not split.
+      // Income from an allocation's or a wallet's page goes there, not split.
       auto_allocate:
-        prefill?.autoAllocate ?? (action === 'income' && rules.length > 0 && !preset?.fundId),
+        prefill?.autoAllocate ??
+        (action === 'income' && rules.length > 0 && !preset?.fundId && !preset?.walletId),
       amount: via?.amount ?? '',
       note: '',
       date: localToday(),
@@ -426,34 +483,52 @@ export function ActionDrawer({
     action !== null &&
     action !== 'income' &&
     !(action === 'adjustment' && editing !== null && Number(editing[0].amount) > 0)
+  const splitting = action === 'income' && autoAllocate
+  const walletId = splitting ? '' : homeOf(fundId)
+  // Unallocated money can be in any wallet, and a transfer has to say. On a
+  // wallet's own page it is that wallet.
+  const asksWallet =
+    action === 'transfer' ||
+    (!splitting && Boolean(fundId) && fundId === unallocated?.id && !preset?.walletId)
   const available =
     isDebit && walletId && fundId ? (heldCents.get(`${walletId}:${fundId}`) ?? 0) : null
   useEffect(() => {
     setValue('available_cents', available)
-  }, [available, setValue])
+    setValue('needs_wallet', asksWallet)
+  }, [available, asksWallet, setValue])
 
-  // Funds this wallet actually holds — the only sensible sources of a move.
-  const heldIn = (wallet: string): PickerOption[] =>
-    pickable.funds
-      .filter((fund) => (heldCents.get(`${wallet}:${fund.id}`) ?? 0) > 0)
-      .map((fund) => ({
-        value: fund.id,
-        label: fund.name,
-        detail: formatMoney((heldCents.get(`${wallet}:${fund.id}`) ?? 0) / 100),
-      }))
-  // An expense can come out of ANY allocation, held here or not — spending
-  // what isn't there borrows against it. Each still says what it holds in
-  // this wallet, negative included.
-  const spendableIn = (wallet: string): PickerOption[] =>
-    pickable.funds.map((fund) => ({
+  /** An allocation as a choice: its wallet's logo, its name, what it holds. */
+  const optionOf = (fund: (typeof funds)[number]): PickerOption => {
+    const kept = editing?.find((leg) => leg.fund_id === fund.id)?.wallet_id
+    const home = fund.is_unallocated ? preset?.walletId : (kept ?? fund.wallet_id)
+    const cents = home
+      ? (heldCents.get(`${home}:${fund.id}`) ?? 0)
+      : centsOf(fund.balance)
+    return {
       value: fund.id,
       label: fund.name,
-      detail: formatMoney((heldCents.get(`${wallet}:${fund.id}`) ?? 0) / 100),
-    }))
+      icon: home ? <WalletAvatar walletId={home} size="xs" /> : undefined,
+      detail: needsWallet(fund) ? 'No wallet yet' : formatMoney(cents / 100),
+    }
+  }
+  const fromOptions = sources(editing ? undefined : preset?.walletId).map(optionOf)
+  const toOptions = pickable.funds.filter((fund) => fund.id !== fundId).map(optionOf)
   const amountCents = Math.round(Number(amount || '0') * 100)
   const fundName = (id: string) => funds.find((fund) => fund.id === id)?.name ?? 'Allocation'
   const walletName = (id: string) => wallets.find((wallet) => wallet.id === id)?.name ?? 'Wallet'
   const held = (wallet: string, fund: string) => heldCents.get(`${wallet}:${fund}`) ?? 0
+  // Money going back to Unallocated stays in the wallet it is in.
+  const toHome = toFundId === unallocated?.id ? walletId : homeOf(toFundId)
+
+  // Chosen, or in the split, but with no wallet to record into yet.
+  const homeless = funds.filter(
+    (fund) =>
+      needsWallet(fund) &&
+      !editing?.some((leg) => leg.fund_id === fund.id) &&
+      (splitting
+        ? !wasAutoSplit && rules.some((rule) => rule.fund_id === fund.id)
+        : fund.id === fundId || (action === 'reallocation' && fund.id === toFundId)),
+  )
 
   // LIVE PREVIEWS (all screen sizes — decided 2026-11-13), from what the
   // drawer already holds: the funds' holdings and the allocation.
@@ -468,8 +543,8 @@ export function ActionDrawer({
       afterLines.push({ label: fundName(fundId), cents: left })
     } else if (left >= 0 && action === 'reallocation') {
       afterLines.push({ label: fundName(fundId), cents: left })
-      if (toFundId) {
-        afterLines.push({ label: fundName(toFundId), cents: held(walletId, toFundId) + amountCents })
+      if (toFundId && toHome) {
+        afterLines.push({ label: fundName(toFundId), cents: held(toHome, toFundId) + amountCents })
       }
     } else if (left >= 0 && action === 'transfer') {
       afterLines.push({ label: `${walletName(walletId)} · ${fundName(fundId)}`, cents: left })
@@ -503,6 +578,7 @@ export function ActionDrawer({
     const totalWeight = weights.reduce((sum, w) => sum + w.weight, 0)
     return splitByWeight(amountCents, weights).map(({ key, cents }, index) => ({
       ...key,
+      wallet: homeOf(key.fundId) ? walletName(homeOf(key.fundId)) : '',
       cents,
       percent: Math.round((weights[index].weight / totalWeight) * 100),
     }))
@@ -513,7 +589,6 @@ export function ActionDrawer({
     label: w.name,
     icon: <WalletAvatar wallet={w} size="xs" />,
   }))
-  const allFundOptions: PickerOption[] = pickable.funds.map((f) => ({ value: f.id, label: f.name }))
 
   const onSubmit = handleSubmit((values) => {
     if (!action) return
@@ -544,17 +619,21 @@ export function ActionDrawer({
         },
       )
 
+    // Said only for Unallocated money; an allocation has its own wallet.
+    const inWallet =
+      values.fund_id === unallocated?.id && values.wallet_id ? { wallet_id: values.wallet_id } : {}
+
     if (action === 'income') {
       const input: IncomeInput = values.auto_allocate
-        ? { ...common, wallet_id: values.wallet_id, auto_allocate: true }
-        : { ...common, wallet_id: values.wallet_id, fund_id: values.fund_id }
+        ? { ...common, auto_allocate: true }
+        : { ...common, ...inWallet, fund_id: values.fund_id }
       if (editing) saveEdit(input)
       else if (via) via.submit(input)
       else recordIncome.mutate(input, done)
     } else if (action === 'expense' || action === 'adjustment') {
       const input: ExpenseInput | AdjustmentInput = {
         ...common,
-        wallet_id: values.wallet_id,
+        ...inWallet,
         fund_id: values.fund_id,
       }
       if (editing) saveEdit(input)
@@ -564,7 +643,7 @@ export function ActionDrawer({
     } else if (action === 'reallocation') {
       const input: ReallocationInput = {
         ...common,
-        wallet_id: values.wallet_id,
+        ...inWallet,
         from_fund_id: values.fund_id,
         to_fund_id: values.to_fund_id,
       }
@@ -584,12 +663,15 @@ export function ActionDrawer({
     }
   })
 
-  // Picking a different source wallet invalidates the fund picked in it —
-  // when the fund list depends on the wallet at all.
-  const clearFunds = () => {
-    if (!isDebit) return
-    setValue('fund_id', '')
-    setValue('to_fund_id', '')
+  const onFundPicked = (id: string) => {
+    // A move can't end where it starts.
+    if (id === toFundId) setValue('to_fund_id', '')
+    // Unallocated was picked: start on the wallet holding most of it.
+    if (id !== unallocated?.id || preset?.walletId) return
+    setValue(
+      'wallet_id',
+      unallocated.holdings[0]?.wallet_id ?? (activeWallets.length === 1 ? activeWallets[0].id : ''),
+    )
   }
 
   return (
@@ -608,8 +690,8 @@ export function ActionDrawer({
                     : action === 'expense'
                       ? 'Money spent from one of your allocations.'
                       : action === 'reallocation'
-                        ? 'Change what money is for. It stays in the same wallet.'
-                        : 'Move money between wallets. It keeps its allocation.'}
+                        ? 'Change what money is for.'
+                        : 'Move unallocated money between wallets.'}
             </DrawerDescription>
           </DrawerHeader>
 
@@ -633,15 +715,31 @@ export function ActionDrawer({
             ) : (
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <FormPicker
-                    control={control}
-                    name="wallet_id"
-                    label={action === 'transfer' ? 'From wallet' : 'Wallet'}
-                    placeholder="Choose a wallet"
-                    options={walletOptions}
-                    error={errors.wallet_id}
-                    onPicked={clearFunds}
-                  />
+                  {!splitting && action !== 'transfer' && (
+                    <FormPicker
+                      control={control}
+                      name="fund_id"
+                      label={action === 'reallocation' ? 'From allocation' : 'Allocation'}
+                      placeholder="Choose an allocation"
+                      options={fromOptions}
+                      error={errors.fund_id}
+                      onPicked={onFundPicked}
+                      emptyText={
+                        action === 'reallocation' ? 'No allocation holds any money.' : undefined
+                      }
+                    />
+                  )}
+
+                  {asksWallet && (
+                    <FormPicker
+                      control={control}
+                      name="wallet_id"
+                      label={action === 'transfer' ? 'From wallet' : 'Wallet'}
+                      placeholder="Choose a wallet"
+                      options={walletOptions}
+                      error={errors.wallet_id}
+                    />
+                  )}
 
                   {action === 'transfer' && (
                     <FormPicker
@@ -649,40 +747,8 @@ export function ActionDrawer({
                       name="to_wallet_id"
                       label="To wallet"
                       placeholder="Choose a wallet"
-                      options={walletOptions.filter((w) => w.value !== walletId)}
+                      options={walletOptions.filter((w) => w.value !== pickedWalletId)}
                       error={errors.to_wallet_id}
-                    />
-                  )}
-
-                  {((action === 'income' && !autoAllocate) ||
-                    (action === 'adjustment' && !isDebit)) && (
-                    <FormPicker
-                      control={control}
-                      name="fund_id"
-                      label="Allocation"
-                      placeholder="Choose an allocation"
-                      options={allFundOptions}
-                      error={errors.fund_id}
-                    />
-                  )}
-
-                  {(action === 'expense' ||
-                    action === 'reallocation' ||
-                    action === 'transfer' ||
-                    (action === 'adjustment' && isDebit)) && (
-                    <FormPicker
-                      control={control}
-                      name="fund_id"
-                      label={action === 'reallocation' ? 'From allocation' : 'Allocation'}
-                      placeholder={walletId ? 'Choose an allocation' : 'Choose a wallet first'}
-                      options={
-                        !walletId
-                          ? []
-                          : action === 'expense'
-                            ? spendableIn(walletId)
-                            : heldIn(walletId)
-                      }
-                      error={errors.fund_id}
                     />
                   )}
 
@@ -692,11 +758,46 @@ export function ActionDrawer({
                       name="to_fund_id"
                       label="To allocation"
                       placeholder="Choose an allocation"
-                      options={allFundOptions.filter((f) => f.value !== fundId)}
+                      options={toOptions}
                       error={errors.to_fund_id}
                     />
                   )}
                 </div>
+
+                {homeless.length > 0 && (
+                  <Alert>
+                    <AlertDescription>
+                      Choose a wallet first for{' '}
+                      {homeless.map((fund, index) => (
+                        <span key={fund.id}>
+                          {index > 0 && ', '}
+                          <Link
+                            to={`/allocations/${fund.id}`}
+                            onClick={() => onOpenChange(false)}
+                            className="font-medium text-primary hover:underline"
+                          >
+                            {fund.name}
+                          </Link>
+                        </span>
+                      ))}
+                      .
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {/* Where it really is: the one thing the form doesn't ask. */}
+                {!splitting && !asksWallet && walletId && action !== 'reallocation' && (
+                  <p className="-mt-1 text-sm text-muted-foreground">
+                    {isDebit ? 'From' : 'Into'} {walletName(walletId)}
+                  </p>
+                )}
+                {action === 'reallocation' && walletId && toHome && (
+                  <p className="-mt-1 text-sm text-muted-foreground">
+                    {walletId === toHome
+                      ? `Stays in ${walletName(walletId)}.`
+                      : `These are in different wallets. Send the real money from ${walletName(walletId)} to ${walletName(toHome)} too.`}
+                  </p>
+                )}
 
                 {/* Right under the picker it describes; it follows the
                     amount as it's typed. */}
@@ -801,7 +902,7 @@ export function ActionDrawer({
               type="submit"
               size="lg"
               className="h-11"
-              disabled={mutation.isPending || activeWallets.length === 0}
+              disabled={mutation.isPending || activeWallets.length === 0 || homeless.length > 0}
             >
               {mutation.isPending && <Loader2 className="animate-spin" />}
               {mutation.isPending

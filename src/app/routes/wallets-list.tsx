@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronRight, Wallet as WalletIcon } from 'lucide-react'
+import { ChartPie, Wallet as WalletIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { AddCard } from '@/components/add-card'
@@ -21,8 +21,8 @@ const FROM = '/wallets'
  * screen it is also the left pane beside an open wallet (`selectedId`).
  *
  * The sum is the list's last row, quiet — not a headline (the user's call).
- * On a phone a link opens Allocations, which the pill's Wallets item also
- * stands for; a big screen has it in the sidebar.
+ * On a phone it is reached from Allocations, the pill's item for both, and a
+ * button goes back there; a big screen has it in the sidebar.
  *
  * Archived wallets are one link under the list, offered only when there are
  * any. When the open one is archived the archived rows show, so the open
@@ -42,13 +42,10 @@ export function WalletsList({ selectedId }: { selectedId?: string }) {
     <div className="space-y-3">
       {compact && (
         <div className="flex justify-end">
-          <Link
-            to="/allocations"
-            className="inline-flex items-center gap-0.5 rounded-md text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
+          <Button variant="outline" nativeButton={false} render={<Link to="/allocations" />}>
+            <ChartPie />
             Allocations
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </Link>
+          </Button>
         </div>
       )}
 

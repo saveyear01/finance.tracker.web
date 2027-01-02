@@ -7,11 +7,12 @@ import { cn } from '@/lib/utils'
 
 import { useFunds } from '../hooks/use-funds'
 import { fundColors, OTHER_FUND_COLOR } from '../lib/fund-colors'
+import { needsWallet } from '../lib/fund-wallet'
 import type { Fund } from '../types'
 
 /** Which wallets hold it — said for a screen reader; the page lists them. */
 function heldIn(fund: Fund): string {
-  if (fund.holdings.length === 0) return 'Empty'
+  if (fund.holdings.length === 0) return fund.wallet_name ? `Empty, in ${fund.wallet_name}` : 'Empty'
   return `In ${fund.holdings.map((holding) => holding.wallet_name).join(', ')}`
 }
 
@@ -76,7 +77,12 @@ export function FundRows({
                 aria-hidden="true"
               />
               <span className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="truncate font-medium">{fund.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{fund.name}</span>
+                  {needsWallet(fund) && (
+                    <span className="block text-xs font-medium text-primary">Choose a wallet</span>
+                  )}
+                </span>
                 <span className="sr-only">
                   .{fund.allocation_percentage !== null && ` ${fund.allocation_percentage}% of income.`} {heldIn(fund)}.
                 </span>

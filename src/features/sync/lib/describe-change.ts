@@ -15,6 +15,7 @@ const LABELS: [RegExp, Label][] = [
   [/^\/wallets\/[^/]+\/restore\//, 'Restored wallet'],
   [/^\/wallets\//, { POST: 'New wallet', PUT: 'Edited wallet', DELETE: 'Archived wallet' }],
   [/^\/funds\/[^/]+\/restore\//, 'Restored allocation'],
+  [/^\/funds\/[^/]+\/wallet\//, "Allocation's wallet"],
   [/^\/funds\/[^/]+\/in-total\//, "Home's total"],
   [
     /^\/funds\//,

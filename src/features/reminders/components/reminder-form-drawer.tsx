@@ -53,7 +53,6 @@ const KIND_OPTIONS: SegmentOption<Kind>[] = [
   { value: 'expense', label: 'Expense' },
   { value: 'income', label: 'Income' },
   { value: 'reallocation', label: 'Move' },
-  { value: 'transfer', label: 'Transfer' },
   { value: 'debt_payment', label: 'Pay debt' },
 ]
 
@@ -103,7 +102,7 @@ function inputOf(values: ReminderFormValues): ReminderInput {
         ? null
         : {
             kind: kind as ReminderActionKind,
-            wallet_id: values.wallet_id,
+            wallet_id: values.wallet_id || null,
             fund_id: kind === 'income' && values.auto_allocate ? null : values.fund_id || null,
             to_wallet_id: values.to_wallet_id || null,
             to_fund_id: values.to_fund_id || null,
@@ -184,12 +183,28 @@ export function ReminderFormDrawer({
     else create.mutate({ input, today }, done)
   })
 
+  const usesUnallocated = (id: string) =>
+    kind === 'transfer' || reminder?.action?.fund_id === id || reminder?.action?.to_fund_id === id
+  // An allocation has its own wallet; only these two have to say one.
+  const asksWallet =
+    kind === 'transfer' || Boolean(funds.find((f) => f.id === fundId)?.is_unallocated)
+  // Transfers left the forms on 2027-01-02; one set up before can be kept.
+  const kindOptions: SegmentOption<Kind>[] =
+    reminder?.action?.kind === 'transfer'
+      ? [...KIND_OPTIONS, { value: 'transfer', label: 'Transfer' }]
+      : KIND_OPTIONS
   const walletOptions: PickerOption[] = wallets
     .filter((w) => w.archived_at === null)
     .map((w) => ({ value: w.id, label: w.name, icon: <WalletAvatar wallet={w} size="xs" /> }))
   const fundOptions: PickerOption[] = funds
-    .filter((f) => f.archived_at === null)
-    .map((f) => ({ value: f.id, label: f.name }))
+    // Money with no purpose is not something to plan around; only a reminder
+    // that already uses it still offers it.
+    .filter((f) => f.archived_at === null && (!f.is_unallocated || usesUnallocated(f.id)))
+    .map((f) => ({
+      value: f.id,
+      label: f.name,
+      icon: f.wallet_id ? <WalletAvatar walletId={f.wallet_id} size="xs" /> : undefined,
+    }))
   const debtOptions: PickerOption[] = debts.map((d) => ({
     value: d.id,
     label: d.name,
@@ -330,7 +345,7 @@ export function ReminderFormDrawer({
                     variant="chips"
                     value={field.value}
                     onChange={field.onChange}
-                    options={KIND_OPTIONS}
+                    options={kindOptions}
                   />
                 )}
               />
@@ -349,14 +364,16 @@ export function ReminderFormDrawer({
                         error={errors.debt_id}
                       />
                     )}
-                    <FormPicker
-                      control={control}
-                      name="wallet_id"
-                      label={kind === 'transfer' || kind === 'debt_payment' ? 'From wallet' : 'Wallet'}
-                      placeholder="Choose a wallet"
-                      options={walletOptions}
-                      error={errors.wallet_id}
-                    />
+                    {asksWallet && (
+                      <FormPicker
+                        control={control}
+                        name="wallet_id"
+                        label={kind === 'transfer' ? 'From wallet' : 'Wallet'}
+                        placeholder="Choose a wallet"
+                        options={walletOptions}
+                        error={errors.wallet_id}
+                      />
+                    )}
                     {kind === 'transfer' && (
                       <FormPicker
                         control={control}

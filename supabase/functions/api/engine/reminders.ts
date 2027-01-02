@@ -99,24 +99,27 @@ function gather(ctx: Context): Reading {
 function readAction(ctx: Context, row: ReminderRow) {
   if (!row.action_kind) return null
   const kind = row.action_kind
-  const wallet = row.wallet_id ? ctx.db.get('wallets', row.wallet_id) : undefined
   const toWallet = row.to_wallet_id ? ctx.db.get('wallets', row.to_wallet_id) : undefined
   const fund = row.fund_id ? ctx.db.get('funds', row.fund_id) : undefined
   const toFund = row.to_fund_id ? ctx.db.get('funds', row.to_fund_id) : undefined
   const debt = row.debt_id ? ctx.db.get('debts', row.debt_id) : undefined
+  // An allocation brings its own wallet; the stored one is for Unallocated.
+  const ownWallet = kind !== 'transfer' && fund && !fund.is_unallocated
+  const walletId = (ownWallet ? fund.wallet_id : row.wallet_id) ?? null
+  const wallet = walletId ? ctx.db.get('wallets', walletId) : undefined
+  const split = kind === 'income' && row.auto_allocate
 
   const usable = (thing?: { archived_at: string | null }) => Boolean(thing && !thing.archived_at)
   const complete =
-    usable(wallet) &&
-    ((kind === 'income' && row.auto_allocate) || usable(fund)) &&
+    (split || (usable(wallet) && usable(fund))) &&
     (kind !== 'reallocation' || usable(toFund)) &&
     (kind !== 'transfer' || usable(toWallet)) &&
     (kind !== 'debt_payment' || Boolean(debt))
 
   return {
     kind,
-    wallet_id: row.wallet_id,
-    wallet_name: wallet?.name ?? null,
+    wallet_id: split ? null : walletId,
+    wallet_name: split ? null : (wallet?.name ?? null),
     fund_id: row.fund_id,
     fund_name: fund?.name ?? null,
     to_wallet_id: row.to_wallet_id,
@@ -279,7 +282,7 @@ export function listOccurrences(ctx: Context, query: unknown) {
 const actionFields = object(
   {
     kind: oneOf('expense', 'income', 'reallocation', 'transfer', 'debt_payment'),
-    wallet_id: uuid,
+    wallet_id: optional(uuid),
     fund_id: optional(uuid),
     to_wallet_id: optional(uuid),
     to_fund_id: optional(uuid),
@@ -298,6 +301,7 @@ const actionFields = object(
       if (data.to_fund_id === data.fund_id) rule(loc, 'Choose two different allocations.')
     }
     if (kind === 'transfer') {
+      if (!data.wallet_id) rule(loc, 'Choose the wallet to transfer it from.')
       if (!data.to_wallet_id) rule(loc, 'Choose the wallet to transfer it to.')
       if (data.to_wallet_id === data.wallet_id) rule(loc, 'Choose two different wallets.')
     }
@@ -328,6 +332,14 @@ function valuesFrom(ctx: Context, body: unknown, exists: () => void) {
   const { action, ...data } = parse(reminderWrite, body, 'body')
   exists()
   if (action) {
+    // Kept only where it says something: a transfer's source, or which
+    // wallet's Unallocated.
+    const needed =
+      action.kind === 'transfer' ||
+      [action.fund_id, action.to_fund_id].some(
+        (id) => id && (ctx.db.get('funds', id)?.is_unallocated ?? true),
+      )
+    if (!needed) action.wallet_id = null
     for (const id of [action.wallet_id, action.to_wallet_id]) if (id) activeWallet(ctx, id)
     for (const id of [action.fund_id, action.to_fund_id]) if (id) activeFund(ctx, id)
     if (action.debt_id && !ctx.db.get('debts', action.debt_id)) {

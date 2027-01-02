@@ -115,6 +115,14 @@ export function archiveWallet(ctx: Context, id: string): void {
   if (holdings(ctx, id).some((row) => cents(row.balance) !== 0n)) {
     throw conflict("Move this wallet's balance out before archiving it.", 'wallet_has_balance')
   }
+  const living = ctx.db.all('funds').filter((fund) => fund.wallet_id === id && !fund.archived_at)
+  if (living.length) {
+    throw conflict(
+      `${living.map((fund) => fund.name).join(', ')} ${living.length === 1 ? 'uses' : 'use'} ` +
+        'this wallet. Choose another wallet there before archiving this one.',
+      'wallet_has_funds',
+    )
+  }
   ctx.db.update('wallets', wallet, { archived_at: ctx.now })
 }
 
